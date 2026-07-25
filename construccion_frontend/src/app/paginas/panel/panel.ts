@@ -1,10 +1,11 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
-import { Cargo, CategoriaGasto, Cliente, DatosObra, EstadoObra, Gasto, Ingreso, Obra, Planilla, PlanillaDetalle, TipoIngreso, Trabajador } from '../../nucleo/modelos/construccion.model';
+import { finalize, forkJoin } from 'rxjs';
+import { Cargo, CategoriaGasto, Cliente, DatosClientesObra, DatosGasto, DatosIngreso, DatosObra, DatosTrabajador, DatosTrabajadoresObra, EstadoObra, Gasto, Ingreso, Obra, Planilla, PlanillaDetalle, TipoIngreso, Trabajador } from '../../nucleo/modelos/construccion.model';
 import { AutenticacionService } from '../../nucleo/servicios/autenticacion.service';
 import { DatosConstruccionService } from '../../nucleo/servicios/datos-construccion.service';
 import { PlanillaPdfSemana, PlanillasPdfService } from '../../nucleo/servicios/planillas-pdf.service';
@@ -17,6 +18,8 @@ type Vista =
   | 'trabajadores'
   | 'cargos'
   | 'clientes'
+  | 'obras-clientes'
+  | 'obras-trabajadores'
   | 'categorias-gasto'
   | 'tipos-ingreso'
   | 'asistencia'
@@ -34,8 +37,9 @@ type Vista =
   | 'portal-trabajador'
   | 'portal-cliente';
 
-type VistaMantenedor = 'trabajadores' | 'cargos' | 'clientes' | 'categorias-gasto' | 'tipos-ingreso';
-type ModalActivo = 'obra' | 'eliminar-obra' | 'confirmar-eliminar' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'planilla' | 'planilla-detalle' | 'gasto' | 'ingreso' | 'compra';
+type VistaMantenedor = 'trabajadores' | 'cargos' | 'clientes' | 'obras-clientes' | 'obras-trabajadores' | 'categorias-gasto' | 'tipos-ingreso';
+type ModalActivo = 'obra' | 'clientes-obra' | 'trabajadores-obra' | 'eliminar-obra' | 'confirmar-eliminar' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'planilla' | 'planilla-detalle' | 'gasto' | 'ingreso' | 'compra';
+type FormularioPrincipal = 'obra' | 'trabajador' | 'gasto' | 'ingreso';
 
 type TonoModulo = 'blue' | 'green' | 'orange' | 'red' | 'violet' | 'cyan' | 'mint' | 'purple';
 
@@ -84,7 +88,8 @@ interface ConfirmacionEliminacion {
   detalle?: string;
   advertencia: string;
   confirmarTexto: string;
-  accion: () => void;
+  accion?: () => void;
+  soloInformativo?: boolean;
 }
 
 const ICONOS: Record<string, string> = {
@@ -181,8 +186,19 @@ export class PanelComponent {
   readonly modalActivo = signal<ModalActivo | null>(null);
   readonly confirmacionEliminar = signal<ConfirmacionEliminacion | null>(null);
   readonly mensaje = signal('');
+  readonly formularioEnviando = signal<FormularioPrincipal | null>(null);
+  readonly errorFormularioApi = signal('');
   readonly busqueda = signal('');
   readonly obraEditandoId = signal<number | null>(null);
+  readonly obraClientesEditandoId = signal<number | null>(null);
+  readonly clienteIdsObra = signal<number[]>([]);
+  readonly clientePrincipalObraId = signal<number | null>(null);
+  readonly asignacionClientesEnviando = signal(false);
+  readonly errorAsignacionClientes = signal('');
+  readonly obraTrabajadoresEditandoId = signal<number | null>(null);
+  readonly trabajadorIdsObra = signal<number[]>([]);
+  readonly asignacionTrabajadoresEnviando = signal(false);
+  readonly errorAsignacionTrabajadores = signal('');
   readonly obraEliminandoId = signal<number | null>(null);
   readonly obraDetalleId = signal<number | null>(null);
   readonly filtroEstadoObra = signal<'todos' | EstadoObra>('todos');
@@ -229,6 +245,16 @@ export class PanelComponent {
   readonly categoriasGasto = computed(() => this.datos.categoriasGasto().filter((categoria) => categoria.estado === 'activo'));
   readonly tiposIngreso = computed(() => this.datos.tiposIngreso().filter((tipo) => tipo.estado === 'activo'));
   readonly clientesActivos = computed(() => this.datos.clientes().filter((cliente) => cliente.estado === 'activo'));
+  readonly cargosFormularioTrabajador = computed(() => this.datos.cargos());
+  readonly categoriasFormularioGasto = computed(() => this.datos.categoriasGasto());
+  readonly clientesFormularioObra = computed(() => this.datos.clientes());
+  readonly tiposFormularioIngreso = computed(() => this.datos.tiposIngreso());
+  readonly obraClientesEditando = computed(() =>
+    this.datos.obras().find((obra) => obra.id === this.obraClientesEditandoId()) ?? null,
+  );
+  readonly obraTrabajadoresEditando = computed(() =>
+    this.datos.obras().find((obra) => obra.id === this.obraTrabajadoresEditandoId()) ?? null,
+  );
 
   readonly menu: { vista: Vista; icono: string; etiqueta: string }[] = [
     { vista: 'dashboard', icono: 'grid', etiqueta: 'Dashboard' },
@@ -401,7 +427,7 @@ export class PanelComponent {
   readonly obraForm = this.fb.nonNullable.group({
     codigo: ['', Validators.required],
     nombre: ['', Validators.required],
-    cliente: ['', Validators.required],
+    clientePrincipalId: [null as number | null],
     ubicacion: ['', Validators.required],
     presupuesto: [null as number | null, [Validators.required, Validators.min(0)]],
     avance: [0, [Validators.required, Validators.min(0), Validators.max(100)]],
@@ -414,7 +440,7 @@ export class PanelComponent {
     nombres: ['', Validators.required],
     apellidos: ['', Validators.required],
     dni: ['', [Validators.required, Validators.pattern(/^\d{8}$/)]],
-    cargo: ['' as Trabajador['cargo'] | '', Validators.required],
+    cargoId: [null as number | null, Validators.required],
     estado: ['activo' as Trabajador['estado'], Validators.required],
   });
 
@@ -450,7 +476,7 @@ export class PanelComponent {
 
   readonly gastoForm = this.fb.nonNullable.group({
     obraId: [null as number | null, Validators.required],
-    categoria: ['', Validators.required],
+    categoriaGastoId: [null as number | null, Validators.required],
     descripcion: ['', Validators.required],
     monto: [null as number | null, [Validators.required, Validators.min(0.01)]],
     fecha: ['', Validators.required],
@@ -459,8 +485,8 @@ export class PanelComponent {
 
   readonly ingresoForm = this.fb.nonNullable.group({
     obraId: [null as number | null, Validators.required],
-    cliente: ['', Validators.required],
-    tipo: ['', Validators.required],
+    clienteId: [null as number | null, Validators.required],
+    tipoIngresoId: [null as number | null, Validators.required],
     monto: [null as number | null, [Validators.required, Validators.min(0.01)]],
     fecha: ['', Validators.required],
     estado: ['pendiente' as Ingreso['estado'], Validators.required],
@@ -477,7 +503,7 @@ export class PanelComponent {
   readonly etiquetasObraForm: Record<string, string> = {
     codigo: 'Codigo',
     nombre: 'Nombre',
-    cliente: 'Cliente',
+    clientePrincipalId: 'Cliente principal',
     ubicacion: 'Ubicacion',
     presupuesto: 'Presupuesto',
     avance: 'Avance',
@@ -489,7 +515,7 @@ export class PanelComponent {
     nombres: 'Nombres',
     apellidos: 'Apellidos',
     dni: 'DNI',
-    cargo: 'Cargo',
+    cargoId: 'Cargo',
   };
 
   readonly etiquetasCargoForm: Record<string, string> = {
@@ -520,15 +546,15 @@ export class PanelComponent {
   readonly etiquetasGastoForm: Record<string, string> = {
     descripcion: 'Descripcion',
     obraId: 'Obra',
-    categoria: 'Categoria',
+    categoriaGastoId: 'Categoria',
     monto: 'Monto',
     fecha: 'Fecha',
   };
 
   readonly etiquetasIngresoForm: Record<string, string> = {
     obraId: 'Obra',
-    cliente: 'Cliente',
-    tipo: 'Tipo',
+    clienteId: 'Cliente',
+    tipoIngresoId: 'Tipo',
     monto: 'Monto',
     fecha: 'Fecha',
   };
@@ -1035,7 +1061,15 @@ export class PanelComponent {
       })
       .sort((a, b) => b.ganancia - a.ganancia),
   );
-  readonly trabajadoresPlanilla = computed(() => this.datos.trabajadores().filter((trabajador) => trabajador.estado === 'activo'));
+  readonly trabajadoresPlanilla = computed(() => {
+    this.planillaRangoVersion();
+    const obraId = Number(this.planillaForm.controls.obraId.value);
+    const trabajadorIds = this.datos.obras().find((obra) => obra.id === obraId)?.trabajadorIds ?? [];
+
+    return this.datos.trabajadores().filter(
+      (trabajador) => trabajador.estado === 'activo' && trabajadorIds.includes(trabajador.id),
+    );
+  });
   readonly diasMaximosPlanilla = computed(() => {
     this.planillaRangoVersion();
     const { fechaInicio, fechaFin } = this.planillaForm.getRawValue();
@@ -1212,6 +1246,8 @@ export class PanelComponent {
       trabajadores: '/mantenedor/trabajadores',
       cargos: '/mantenedor/cargos',
       clientes: '/mantenedor/clientes',
+      'obras-clientes': '/mantenedor/obras-clientes',
+      'obras-trabajadores': '/mantenedor/obras-trabajadores',
       'categorias-gasto': '/mantenedor/categorias-gasto',
       'tipos-ingreso': '/mantenedor/tipos-ingreso',
       planillas: '/planillas',
@@ -1225,6 +1261,7 @@ export class PanelComponent {
   }
 
   abrirModal(tipo: Exclude<ModalActivo, 'eliminar-obra' | 'confirmar-eliminar' | 'planilla-detalle'>): void {
+    this.errorFormularioApi.set('');
     if (tipo === 'trabajador') {
       this.prepararNuevoTrabajador();
     }
@@ -1258,7 +1295,15 @@ export class PanelComponent {
   cerrarModal(): void {
     this.modalActivo.set(null);
     this.confirmacionEliminar.set(null);
+    this.errorFormularioApi.set('');
     this.obraEditandoId.set(null);
+    this.obraClientesEditandoId.set(null);
+    this.clienteIdsObra.set([]);
+    this.clientePrincipalObraId.set(null);
+    this.errorAsignacionClientes.set('');
+    this.obraTrabajadoresEditandoId.set(null);
+    this.trabajadorIdsObra.set([]);
+    this.errorAsignacionTrabajadores.set('');
     this.obraEliminandoId.set(null);
     this.trabajadorEditandoId.set(null);
     this.cargoEditandoId.set(null);
@@ -1273,14 +1318,16 @@ export class PanelComponent {
 
   confirmarEliminacion(): void {
     const confirmacion = this.confirmacionEliminar();
-    if (!confirmacion) {
+    if (!confirmacion?.accion) {
       this.cerrarModal();
       return;
     }
     confirmacion.accion();
   }
 
-  private abrirConfirmacionEliminar(configuracion: Omit<ConfirmacionEliminacion, 'confirmarTexto'> & { confirmarTexto?: string }): void {
+  private abrirConfirmacionEliminar(
+    configuracion: Omit<ConfirmacionEliminacion, 'confirmarTexto'> & { confirmarTexto?: string },
+  ): void {
     this.confirmacionEliminar.set({
       ...configuracion,
       confirmarTexto: configuracion.confirmarTexto ?? 'Eliminar',
@@ -1289,18 +1336,24 @@ export class PanelComponent {
   }
 
   guardarObra(): void {
-    if (!this.validarFormulario(this.obraForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.obraForm);
+    if (!this.validarFormulario(this.obraForm, '')) {
       return;
     }
     const formulario = this.obraForm.getRawValue();
     if (formulario.fechaFin < formulario.fechaInicio) {
-      this.mostrarMensaje('La fecha fin debe ser igual o posterior a la fecha de inicio.');
+      this.establecerErrorCampo(this.obraForm, 'fechaFin', 'La fecha fin debe ser igual o posterior a la fecha de inicio.');
       return;
     }
     const datos: DatosObra = {
       codigo: formulario.codigo.trim(),
       nombre: formulario.nombre.trim(),
-      cliente: formulario.cliente.trim(),
+      clientePrincipalId: formulario.clientePrincipalId === null
+        ? null
+        : Number(formulario.clientePrincipalId),
       ubicacion: formulario.ubicacion.trim(),
       presupuesto: Number(formulario.presupuesto),
       avance: Number(formulario.avance),
@@ -1309,14 +1362,25 @@ export class PanelComponent {
       fechaFin: formulario.fechaFin,
     };
     const obraId = this.obraEditandoId();
-    if (obraId) {
-      this.datos.actualizarObra(obraId, datos);
-    } else {
-      this.datos.crearObra(datos);
-    }
-    this.cerrarModal();
-    this.vista.set('obras');
-    this.mostrarMensaje(obraId ? 'Obra actualizada correctamente.' : 'Obra creada y visible en el listado.');
+    const solicitud = obraId
+      ? this.datos.actualizarObra(obraId, datos)
+      : this.datos.crearObra(datos);
+
+    this.formularioEnviando.set('obra');
+    solicitud.pipe(
+      finalize(() => this.formularioEnviando.set(null)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.vista.set('obras');
+        this.mostrarMensaje(mensaje || (obraId ? 'Obra actualizada correctamente.' : 'Obra creada correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.obraForm,
+        error,
+        obraId ? 'No se pudo actualizar la obra.' : 'No se pudo crear la obra.',
+      ),
+    });
   }
 
   verObra(obra: Obra): void {
@@ -1337,7 +1401,7 @@ export class PanelComponent {
   prepararNuevaObra(): void {
     this.obraEditandoId.set(null);
     this.obraForm.reset({
-      codigo: '', nombre: '', cliente: '', ubicacion: '', presupuesto: null,
+      codigo: '', nombre: '', clientePrincipalId: null, ubicacion: '', presupuesto: null,
       avance: 0, estado: 'en_ejecucion', fechaInicio: '', fechaFin: '',
     });
   }
@@ -1347,7 +1411,7 @@ export class PanelComponent {
     this.obraForm.reset({
       codigo: obra.codigo,
       nombre: obra.nombre,
-      cliente: obra.cliente,
+      clientePrincipalId: obra.clientePrincipalId,
       ubicacion: obra.ubicacion,
       presupuesto: obra.presupuesto,
       avance: obra.avance,
@@ -1398,29 +1462,165 @@ export class PanelComponent {
     this.obraForm.controls.estado.setValue(estado === 'finalizada' ? 'en_ejecucion' : 'finalizada');
   }
 
+  administrarClientesObra(obra: Obra): void {
+    this.obraClientesEditandoId.set(obra.id);
+    this.clienteIdsObra.set([...obra.clienteIds]);
+    this.clientePrincipalObraId.set(obra.clientePrincipalId);
+    this.errorAsignacionClientes.set('');
+    this.modalActivo.set('clientes-obra');
+  }
+
+  clienteAsignadoAObra(clienteId: number): boolean {
+    return this.clienteIdsObra().includes(clienteId);
+  }
+
+  alternarClienteAsignado(cliente: Cliente): void {
+    const clienteIds = this.clienteIdsObra();
+    if (clienteIds.includes(cliente.id)) {
+      this.clienteIdsObra.set(clienteIds.filter((clienteId) => clienteId !== cliente.id));
+      if (this.clientePrincipalObraId() === cliente.id) {
+        this.clientePrincipalObraId.set(null);
+      }
+      return;
+    }
+
+    if (cliente.estado === 'inactivo') {
+      return;
+    }
+    this.clienteIdsObra.set([...clienteIds, cliente.id]);
+  }
+
+  seleccionarClientePrincipalObra(clienteId: number | null): void {
+    if (clienteId !== null && !this.clienteAsignadoAObra(clienteId)) {
+      return;
+    }
+    this.clientePrincipalObraId.set(clienteId);
+  }
+
+  guardarClientesObra(): void {
+    const obraId = this.obraClientesEditandoId();
+    if (!obraId || this.asignacionClientesEnviando()) {
+      return;
+    }
+
+    const datos: DatosClientesObra = {
+      clienteIds: this.clienteIdsObra(),
+      clientePrincipalId: this.clientePrincipalObraId(),
+    };
+    this.errorAsignacionClientes.set('');
+    this.asignacionClientesEnviando.set(true);
+    this.datos.actualizarClientesObra(obraId, datos).pipe(
+      finalize(() => this.asignacionClientesEnviando.set(false)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.mostrarMensaje(mensaje || 'Clientes de la obra actualizados correctamente.');
+      },
+      error: (error) => {
+        this.errorAsignacionClientes.set(
+          this.mensajeErrorApi(error, 'No se pudieron actualizar los clientes de la obra.'),
+        );
+      },
+    });
+  }
+
+  administrarTrabajadoresObra(obra: Obra): void {
+    this.obraTrabajadoresEditandoId.set(obra.id);
+    this.trabajadorIdsObra.set([...obra.trabajadorIds]);
+    this.errorAsignacionTrabajadores.set('');
+    this.modalActivo.set('trabajadores-obra');
+  }
+
+  trabajadorAsignadoAObra(trabajadorId: number): boolean {
+    return this.trabajadorIdsObra().includes(trabajadorId);
+  }
+
+  alternarTrabajadorAsignado(trabajador: Trabajador): void {
+    const trabajadorIds = this.trabajadorIdsObra();
+    if (trabajadorIds.includes(trabajador.id)) {
+      this.trabajadorIdsObra.set(trabajadorIds.filter((trabajadorId) => trabajadorId !== trabajador.id));
+      return;
+    }
+
+    if (trabajador.estado === 'inactivo') {
+      return;
+    }
+    this.trabajadorIdsObra.set([...trabajadorIds, trabajador.id]);
+  }
+
+  otrasObrasTrabajador(trabajadorId: number): string {
+    const obraActualId = this.obraTrabajadoresEditandoId();
+    const obras = this.datos.obras()
+      .filter((obra) => obra.id !== obraActualId && obra.trabajadorIds.includes(trabajadorId))
+      .map((obra) => obra.nombre);
+
+    return obras.length ? `Tambien asignado a: ${obras.join(', ')}` : 'Sin otras obras asignadas';
+  }
+
+  guardarTrabajadoresObra(): void {
+    const obraId = this.obraTrabajadoresEditandoId();
+    if (!obraId || this.asignacionTrabajadoresEnviando()) {
+      return;
+    }
+
+    const datos: DatosTrabajadoresObra = {
+      trabajadorIds: this.trabajadorIdsObra(),
+    };
+    this.errorAsignacionTrabajadores.set('');
+    this.asignacionTrabajadoresEnviando.set(true);
+    this.datos.actualizarTrabajadoresObra(obraId, datos).pipe(
+      finalize(() => this.asignacionTrabajadoresEnviando.set(false)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.mostrarMensaje(mensaje || 'Trabajadores de la obra actualizados correctamente.');
+      },
+      error: (error) => {
+        this.errorAsignacionTrabajadores.set(
+          this.mensajeErrorApi(error, 'No se pudieron actualizar los trabajadores de la obra.'),
+        );
+      },
+    });
+  }
+
   guardarTrabajador(): void {
-    if (!this.validarFormulario(this.trabajadorForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.trabajadorForm);
+    if (!this.validarFormulario(this.trabajadorForm, '')) {
       return;
     }
     const trabajadorId = this.trabajadorEditandoId();
     const formulario = this.trabajadorForm.getRawValue();
-    const datos: Omit<Trabajador, 'id' | 'sueldo'> = {
+    const datos: DatosTrabajador = {
       nombres: formulario.nombres.trim(),
       apellidos: formulario.apellidos.trim(),
       dni: formulario.dni,
-      cargo: formulario.cargo as Trabajador['cargo'],
+      cargoId: Number(formulario.cargoId),
       estado: formulario.estado,
     };
-    if (trabajadorId) {
-      this.datos.actualizarTrabajador(trabajadorId, datos);
-    } else {
-      this.datos.crearTrabajador(datos);
-    }
-    this.cerrarModal();
-    this.vista.set('trabajadores');
-    this.mantenedorTab.set('trabajadores');
-    this.mantenedorMenuAbierto.set(true);
-    this.mostrarMensaje(trabajadorId ? 'Trabajador actualizado correctamente.' : 'Trabajador registrado correctamente.');
+    const solicitud = trabajadorId
+      ? this.datos.actualizarTrabajador(trabajadorId, datos)
+      : this.datos.crearTrabajador(datos);
+
+    this.formularioEnviando.set('trabajador');
+    solicitud.pipe(
+      finalize(() => this.formularioEnviando.set(null)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.vista.set('trabajadores');
+        this.mantenedorTab.set('trabajadores');
+        this.mantenedorMenuAbierto.set(true);
+        this.mostrarMensaje(mensaje || (trabajadorId ? 'Trabajador actualizado correctamente.' : 'Trabajador registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.trabajadorForm,
+        error,
+        trabajadorId ? 'No se pudo actualizar el trabajador.' : 'No se pudo registrar el trabajador.',
+      ),
+    });
   }
 
   editarTrabajador(trabajador: Trabajador): void {
@@ -1429,22 +1629,67 @@ export class PanelComponent {
       nombres: trabajador.nombres,
       apellidos: trabajador.apellidos,
       dni: trabajador.dni,
-      cargo: trabajador.cargo,
+      cargoId: trabajador.cargoId,
       estado: trabajador.estado,
     });
     this.modalActivo.set('trabajador');
   }
 
   eliminarTrabajador(trabajador: Trabajador): void {
+    const apariciones = trabajador.aparicionesPlanillas ?? 0;
+    const asistencias = trabajador.registrosAsistencia ?? 0;
+    const tieneHistorial = trabajador.tieneHistorial || apariciones > 0 || asistencias > 0;
+
+    if (tieneHistorial) {
+      const detalleHistorial = [
+        `${apariciones} ${apariciones === 1 ? 'planilla' : 'planillas'}`,
+        `${asistencias} ${asistencias === 1 ? 'asistencia' : 'asistencias'}`,
+      ].join(' y ');
+
+      if (trabajador.estado === 'inactivo') {
+        this.abrirConfirmacionEliminar({
+          titulo: 'Trabajador protegido',
+          elemento: this.nombreCompletoTrabajador(trabajador),
+          detalle: `DNI ${trabajador.dni} - ${detalleHistorial}`,
+          advertencia: 'No puede eliminarse porque tiene historial. El trabajador ya se encuentra inactivo y sus registros se conservaran.',
+          confirmarTexto: 'Cerrar',
+          soloInformativo: true,
+        });
+        return;
+      }
+
+      this.abrirConfirmacionEliminar({
+        titulo: 'Desactivar trabajador',
+        elemento: this.nombreCompletoTrabajador(trabajador),
+        detalle: `DNI ${trabajador.dni} - ${detalleHistorial}`,
+        advertencia: 'Tiene historial asociado y no puede eliminarse. Se pasara a Inactivo para conservar sus planillas y asistencias.',
+        confirmarTexto: 'Pasar a inactivo',
+        accion: () => {
+          this.datos.cambiarEstadoTrabajador(trabajador.id, 'inactivo').subscribe({
+            next: () => {
+              this.cerrarModal();
+              this.mostrarMensaje('Trabajador pasado a inactivo. Su historial se conserva.');
+            },
+            error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo desactivar al trabajador.')),
+          });
+        },
+      });
+      return;
+    }
+
     this.abrirConfirmacionEliminar({
       titulo: 'Eliminar trabajador',
       elemento: this.nombreCompletoTrabajador(trabajador),
       detalle: `DNI ${trabajador.dni} - ${this.cargoTrabajadorEtiqueta(trabajador.cargo)}`,
-      advertencia: 'Esta accion quitara al trabajador del registro.',
+      advertencia: 'El trabajador no tiene historial asociado. Esta accion lo quitara definitivamente del registro.',
       accion: () => {
-        this.datos.eliminarTrabajador(trabajador.id);
-        this.cerrarModal();
-        this.mostrarMensaje('Trabajador eliminado correctamente.');
+        this.datos.eliminarTrabajador(trabajador.id).subscribe({
+          next: () => {
+            this.cerrarModal();
+            this.mostrarMensaje('Trabajador eliminado correctamente.');
+          },
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar al trabajador.')),
+        });
       },
     });
   }
@@ -1453,8 +1698,10 @@ export class PanelComponent {
     if (estado !== 'activo' && estado !== 'inactivo') {
       return;
     }
-    this.datos.cambiarEstadoTrabajador(trabajador.id, estado);
-    this.mostrarMensaje(`Estado de ${trabajador.nombres} actualizado.`);
+    this.datos.cambiarEstadoTrabajador(trabajador.id, estado).subscribe({
+      next: () => this.mostrarMensaje(`Estado de ${trabajador.nombres} actualizado.`),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del trabajador.')),
+    });
   }
 
   alternarEstadoTrabajador(trabajador: Trabajador): void {
@@ -1698,35 +1945,55 @@ export class PanelComponent {
   }
 
   guardarGasto(): void {
-    if (!this.validarFormulario(this.gastoForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.gastoForm);
+    if (!this.validarFormulario(this.gastoForm, '')) {
       return;
     }
     const formulario = this.gastoForm.getRawValue();
-    const datos: Omit<Gasto, 'id'> = {
+    const datos: DatosGasto = {
       obraId: Number(formulario.obraId),
-      categoria: formulario.categoria.trim(),
+      categoriaGastoId: Number(formulario.categoriaGastoId),
       descripcion: formulario.descripcion.trim(),
       monto: Number(formulario.monto),
       fecha: formulario.fecha,
       estado: formulario.estado,
     };
     const gastoId = this.gastoEditandoId();
-    this.obraGastosSeleccionadaId.set(datos.obraId);
-    if (gastoId) {
-      this.datos.actualizarGasto(gastoId, datos);
-    } else {
-      this.datos.registrarGasto(datos);
-    }
-    this.cerrarModal();
-    this.vista.set('gastos');
-    this.mostrarMensaje(gastoId ? 'Gasto actualizado correctamente.' : 'Gasto registrado y aplicado a la obra.');
+    const solicitud = gastoId
+      ? this.datos.actualizarGasto(gastoId, datos)
+      : this.datos.registrarGasto(datos);
+
+    this.formularioEnviando.set('gasto');
+    solicitud.pipe(
+      finalize(() => this.formularioEnviando.set(null)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.obraGastosSeleccionadaId.set(datos.obraId);
+        this.cerrarModal();
+        this.vista.set('gastos');
+        this.mostrarMensaje(mensaje || (gastoId ? 'Gasto actualizado correctamente.' : 'Gasto registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.gastoForm,
+        error,
+        gastoId ? 'No se pudo actualizar el gasto.' : 'No se pudo registrar el gasto.',
+      ),
+    });
   }
 
   editarGasto(gasto: Gasto): void {
+    if (gasto.estado === 'pagado') {
+      this.mostrarMensaje('El gasto esta pagado y no puede modificarse.');
+      return;
+    }
+
     this.gastoEditandoId.set(gasto.id);
     this.gastoForm.reset({
       obraId: gasto.obraId,
-      categoria: gasto.categoria,
+      categoriaGastoId: gasto.categoriaGastoId,
       descripcion: gasto.descripcion,
       monto: gasto.monto,
       fecha: gasto.fecha,
@@ -1736,23 +2003,45 @@ export class PanelComponent {
   }
 
   eliminarGasto(gasto: Gasto): void {
+    if (gasto.estado === 'pagado') {
+      this.abrirConfirmacionEliminar({
+        titulo: 'Gasto protegido',
+        elemento: gasto.descripcion,
+        detalle: `${this.datos.nombreObra(gasto.obraId)} - ${this.formatoMoneda(gasto.monto)}`,
+        advertencia: 'Este gasto esta pagado y forma parte del historial financiero. No puede editarse, volver a Pendiente ni eliminarse.',
+        confirmarTexto: 'Cerrar',
+        soloInformativo: true,
+      });
+      return;
+    }
+
     this.abrirConfirmacionEliminar({
       titulo: 'Eliminar gasto',
       elemento: gasto.descripcion,
       detalle: `${this.datos.nombreObra(gasto.obraId)} - ${this.formatoMoneda(gasto.monto)}`,
       advertencia: 'Esta accion retirara el gasto y actualizara los totales de la obra.',
       accion: () => {
-        this.datos.eliminarGasto(gasto.id);
-        this.cerrarModal();
-        this.mostrarMensaje('Gasto eliminado correctamente.');
+        this.datos.eliminarGasto(gasto.id).subscribe({
+          next: () => {
+            this.cerrarModal();
+            this.mostrarMensaje('Gasto eliminado correctamente.');
+          },
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el gasto.')),
+        });
       },
     });
   }
 
   alternarEstadoGasto(gasto: Gasto): void {
-    const estado: Gasto['estado'] = gasto.estado === 'pagado' ? 'pendiente' : 'pagado';
-    this.datos.cambiarEstadoGasto(gasto.id, estado);
-    this.mostrarMensaje(`Gasto marcado como ${estado}.`);
+    if (gasto.estado === 'pagado') {
+      this.mostrarMensaje('El gasto pagado forma parte del historial y no puede volver a Pendiente.');
+      return;
+    }
+
+    this.datos.cambiarEstadoGasto(gasto.id, 'pagado').subscribe({
+      next: () => this.mostrarMensaje('Gasto marcado como pagado.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del gasto.')),
+    });
   }
 
   alternarEstadoGastoFormulario(): void {
@@ -1765,7 +2054,7 @@ export class PanelComponent {
     this.gastoEditandoId.set(null);
     this.gastoForm.reset({
       obraId,
-      categoria: '',
+      categoriaGastoId: null,
       descripcion: '',
       monto: null,
       fecha: '',
@@ -1774,36 +2063,56 @@ export class PanelComponent {
   }
 
   guardarIngreso(): void {
-    if (!this.validarFormulario(this.ingresoForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.ingresoForm);
+    if (!this.validarFormulario(this.ingresoForm, '')) {
       return;
     }
     const formulario = this.ingresoForm.getRawValue();
-    const datos: Omit<Ingreso, 'id'> = {
+    const datos: DatosIngreso = {
       obraId: Number(formulario.obraId),
-      cliente: formulario.cliente.trim(),
-      tipo: formulario.tipo.trim(),
+      clienteId: Number(formulario.clienteId),
+      tipoIngresoId: Number(formulario.tipoIngresoId),
       monto: Number(formulario.monto),
       fecha: formulario.fecha,
       estado: formulario.estado,
     };
     const ingresoId = this.ingresoEditandoId();
-    this.obraIngresosSeleccionadaId.set(datos.obraId);
-    if (ingresoId) {
-      this.datos.actualizarIngreso(ingresoId, datos);
-    } else {
-      this.datos.registrarIngreso(datos);
-    }
-    this.cerrarModal();
-    this.vista.set('ingresos');
-    this.mostrarMensaje(ingresoId ? 'Ingreso actualizado correctamente.' : 'Ingreso registrado y aplicado a la obra.');
+    const solicitud = ingresoId
+      ? this.datos.actualizarIngreso(ingresoId, datos)
+      : this.datos.registrarIngreso(datos);
+
+    this.formularioEnviando.set('ingreso');
+    solicitud.pipe(
+      finalize(() => this.formularioEnviando.set(null)),
+    ).subscribe({
+      next: (mensaje) => {
+        this.obraIngresosSeleccionadaId.set(datos.obraId);
+        this.cerrarModal();
+        this.vista.set('ingresos');
+        this.mostrarMensaje(mensaje || (ingresoId ? 'Ingreso actualizado correctamente.' : 'Ingreso registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.ingresoForm,
+        error,
+        ingresoId ? 'No se pudo actualizar el ingreso.' : 'No se pudo registrar el ingreso.',
+      ),
+    });
   }
 
   editarIngreso(ingreso: Ingreso): void {
+    if (ingreso.estado === 'pagado') {
+      this.mostrarMensaje('El ingreso esta pagado y no puede modificarse.');
+      return;
+    }
+
     this.ingresoEditandoId.set(ingreso.id);
     this.ingresoForm.reset({
       obraId: ingreso.obraId,
-      cliente: ingreso.cliente,
-      tipo: ingreso.tipo,
+      clienteId: ingreso.clienteId,
+      tipoIngresoId: ingreso.tipoIngresoId,
       monto: ingreso.monto,
       fecha: ingreso.fecha,
       estado: ingreso.estado,
@@ -1812,23 +2121,45 @@ export class PanelComponent {
   }
 
   eliminarIngreso(ingreso: Ingreso): void {
+    if (ingreso.estado === 'pagado') {
+      this.abrirConfirmacionEliminar({
+        titulo: 'Ingreso protegido',
+        elemento: ingreso.tipo,
+        detalle: `${this.datos.nombreObra(ingreso.obraId)} - ${this.formatoMoneda(ingreso.monto)}`,
+        advertencia: 'Este ingreso esta pagado y forma parte del historial financiero. No puede editarse, volver a Pendiente ni eliminarse.',
+        confirmarTexto: 'Cerrar',
+        soloInformativo: true,
+      });
+      return;
+    }
+
     this.abrirConfirmacionEliminar({
       titulo: 'Eliminar ingreso',
       elemento: ingreso.tipo,
       detalle: `${this.datos.nombreObra(ingreso.obraId)} - ${this.formatoMoneda(ingreso.monto)}`,
       advertencia: 'Esta accion retirara el ingreso y actualizara los totales de la obra.',
       accion: () => {
-        this.datos.eliminarIngreso(ingreso.id);
-        this.cerrarModal();
-        this.mostrarMensaje('Ingreso eliminado correctamente.');
+        this.datos.eliminarIngreso(ingreso.id).subscribe({
+          next: () => {
+            this.cerrarModal();
+            this.mostrarMensaje('Ingreso eliminado correctamente.');
+          },
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el ingreso.')),
+        });
       },
     });
   }
 
   alternarEstadoIngreso(ingreso: Ingreso): void {
-    const estado: Ingreso['estado'] = ingreso.estado === 'pagado' ? 'pendiente' : 'pagado';
-    this.datos.cambiarEstadoIngreso(ingreso.id, estado);
-    this.mostrarMensaje(`Ingreso marcado como ${estado}.`);
+    if (ingreso.estado === 'pagado') {
+      this.mostrarMensaje('El ingreso pagado forma parte del historial y no puede volver a Pendiente.');
+      return;
+    }
+
+    this.datos.cambiarEstadoIngreso(ingreso.id, 'pagado').subscribe({
+      next: () => this.mostrarMensaje('Ingreso marcado como pagado.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del ingreso.')),
+    });
   }
 
   alternarEstadoIngresoFormulario(): void {
@@ -1840,8 +2171,19 @@ export class PanelComponent {
     const obraId = Number(valor);
     const obra = this.datos.obras().find((item) => item.id === obraId);
     if (obra) {
-      this.ingresoForm.controls.cliente.setValue(obra.cliente);
+      this.ingresoForm.controls.clienteId.setValue(this.clientePredeterminadoObra(obra));
     }
+  }
+
+  clientesIngresoDisponibles(): Cliente[] {
+    const obraId = this.ingresoForm.controls.obraId.value;
+    const clienteActualId = this.ingresoForm.controls.clienteId.value;
+    const obra = this.datos.obras().find((item) => item.id === obraId);
+    const clienteIds = new Set(obra?.clienteIds ?? []);
+
+    return this.datos.clientes().filter((cliente) =>
+      clienteIds.has(cliente.id) || cliente.id === clienteActualId,
+    );
   }
 
   prepararNuevoIngreso(): void {
@@ -1849,12 +2191,21 @@ export class PanelComponent {
     this.ingresoEditandoId.set(null);
     this.ingresoForm.reset({
       obraId: obra?.id ?? null,
-      cliente: obra?.cliente ?? '',
-      tipo: '',
+      clienteId: obra ? this.clientePredeterminadoObra(obra) : null,
+      tipoIngresoId: null,
       monto: null,
       fecha: '',
       estado: 'pendiente',
     });
+  }
+
+  private clientePredeterminadoObra(obra: Obra): number | null {
+    if (obra.clientePrincipalId && obra.clienteIds.includes(obra.clientePrincipalId)) {
+      return obra.clientePrincipalId;
+    }
+
+    const clientesActivos = new Set(this.clientesActivos().map((cliente) => cliente.id));
+    return obra.clienteIds.find((clienteId) => clientesActivos.has(clienteId)) ?? null;
   }
 
   guardarCompra(): void {
@@ -1980,19 +2331,27 @@ export class PanelComponent {
 
   actualizarRangoPlanilla(): void {
     this.errorPeriodoPlanilla.set('');
+    this.planillaRangoVersion.update((valor) => valor + 1);
+    const maximo = this.maximoDiasTrabajadorPlanilla();
     this.diasPlanilla.update((dias) => {
       const ajustado: Record<number, number> = {};
       for (const [trabajadorId, valor] of Object.entries(dias)) {
-        ajustado[Number(trabajadorId)] = Math.min(Math.max(0, Number(valor) || 0), this.limiteDiasPlanilla);
+        ajustado[Number(trabajadorId)] = Math.min(Math.max(0, Number(valor) || 0), maximo);
       }
       return ajustado;
     });
+  }
+
+  actualizarObraPlanilla(): void {
+    this.errorPeriodoPlanilla.set('');
+    this.errorFormularioApi.set('');
     this.planillaRangoVersion.update((valor) => valor + 1);
+    this.inicializarTrabajadoresPlanilla();
   }
 
   actualizarDiasPlanilla(trabajadorId: number, valor: string): void {
     const numero = Number(valor);
-    const maximo = this.limiteDiasPlanilla;
+    const maximo = this.maximoDiasTrabajadorPlanilla();
     const dias = Number.isFinite(numero) ? Math.min(Math.max(0, numero), maximo) : 0;
     this.diasPlanilla.update((actual) => ({ ...actual, [trabajadorId]: dias }));
   }
@@ -2011,6 +2370,10 @@ export class PanelComponent {
     return this.horasExtrasPlanilla()[trabajadorId] || 0;
   }
 
+  maximoDiasTrabajadorPlanilla(): number {
+    return Math.min(this.limiteDiasPlanilla, this.diasMaximosPlanilla());
+  }
+
   pagoHorasExtrasTrabajador(trabajador: Trabajador, horasExtras: number): number {
     return Math.round(((trabajador.sueldo / this.diasBasePlanilla / 8) * horasExtras) * 100) / 100;
   }
@@ -2022,6 +2385,7 @@ export class PanelComponent {
   }
 
   guardarPlanilla(): void {
+    this.errorFormularioApi.set('');
     if (!this.validarFormulario(this.planillaForm, 'Selecciona la obra y el rango de fechas.')) {
       return;
     }
@@ -2082,6 +2446,7 @@ export class PanelComponent {
           this.errorPeriodoPlanilla.set(mensaje);
           this.planillaRangoVersion.update((valor) => valor + 1);
         }
+        this.errorFormularioApi.set(mensaje);
         this.mostrarMensaje(mensaje);
       },
     });
@@ -2124,7 +2489,14 @@ export class PanelComponent {
 
   eliminarPlanilla(planilla: Planilla): void {
     if (this.estadoPlanillaPagada(planilla)) {
-      this.mostrarMensaje('Solo se pueden eliminar planillas pendientes.');
+      this.abrirConfirmacionEliminar({
+        titulo: 'Planilla protegida',
+        elemento: planilla.periodo,
+        detalle: `${planilla.obra} - ${this.formatoMoneda(planilla.total)}`,
+        advertencia: 'Esta planilla esta pagada y forma parte del historial laboral y financiero. No puede editarse, volver a Pendiente ni eliminarse.',
+        confirmarTexto: 'Cerrar',
+        soloInformativo: true,
+      });
       return;
     }
 
@@ -2135,10 +2507,14 @@ export class PanelComponent {
       advertencia: 'Esta accion eliminara la planilla pendiente y su detalle de trabajadores.',
       accion: () => {
         this.invalidarDetallePlanilla(planilla.id);
-        this.datos.eliminarPlanilla(planilla.id);
-        this.modoVistaPlanillas.set('resumen');
-        this.cerrarModal();
-        this.mostrarMensaje('Planilla eliminada correctamente.');
+        this.datos.eliminarPlanilla(planilla.id).subscribe({
+          next: () => {
+            this.modoVistaPlanillas.set('resumen');
+            this.cerrarModal();
+            this.mostrarMensaje('Planilla eliminada correctamente.');
+          },
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar la planilla.')),
+        });
       },
     });
   }
@@ -2152,9 +2528,15 @@ export class PanelComponent {
   }
 
   alternarEstadoPlanilla(planilla: Planilla): void {
-    const nuevoEstado = this.estadoPlanillaPagada(planilla) ? 'Pendiente' : 'Pagada';
-    this.datos.cambiarEstadoPlanilla(planilla.id, nuevoEstado);
-    this.mostrarMensaje(`Planilla marcada como ${nuevoEstado.toLowerCase()}.`);
+    if (this.estadoPlanillaPagada(planilla)) {
+      this.mostrarMensaje('La planilla pagada forma parte del historial y no puede volver a Pendiente.');
+      return;
+    }
+
+    this.datos.cambiarEstadoPlanilla(planilla.id, 'Pagada').subscribe({
+      next: () => this.mostrarMensaje('Planilla marcada como pagada.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado de la planilla.')),
+    });
   }
 
   exportarPlanillasObraPdf(): void {
@@ -2384,6 +2766,12 @@ export class PanelComponent {
     if (this.vista() === 'clientes') {
       return 'Clientes';
     }
+    if (this.vista() === 'obras-clientes') {
+      return 'Clientes por obra';
+    }
+    if (this.vista() === 'obras-trabajadores') {
+      return 'Trabajadores por obra';
+    }
     if (this.vista() === 'categorias-gasto') {
       return 'Gastos: Categorias';
     }
@@ -2399,6 +2787,8 @@ export class PanelComponent {
       trabajadores: 'Registro y mantenimiento del personal operativo',
       cargos: 'Catálogo de cargos disponibles para trabajadores',
       clientes: 'Clientes disponibles para obras e ingresos',
+      'obras-clientes': 'Asignacion de clientes y cliente principal por obra',
+      'obras-trabajadores': 'Asignacion vigente de trabajadores a una o varias obras',
       'categorias-gasto': 'Categorias disponibles para registrar gastos',
       'tipos-ingreso': 'Tipos disponibles para registrar ingresos',
       materiales: 'Control de stock, precios promedio y reposiciones por obra',
@@ -2682,6 +3072,9 @@ export class PanelComponent {
       return '';
     }
 
+    if (control.hasError('api')) {
+      return String(control.getError('api'));
+    }
     if (control.hasError('required')) {
       return tipo === 'select' ? 'Selecciona una opcion.' : 'Este campo es obligatorio.';
     }
@@ -2868,7 +3261,9 @@ export class PanelComponent {
     }
 
     formulario.markAllAsTouched();
-    this.mostrarMensaje(mensaje);
+    if (mensaje) {
+      this.mostrarMensaje(mensaje);
+    }
     return false;
   }
 
@@ -2890,13 +3285,125 @@ export class PanelComponent {
     window.setTimeout(() => this.mensaje.set(''), 2800);
   }
 
+  private prepararValidacionApi(formulario: FormGroup): void {
+    this.errorFormularioApi.set('');
+    Object.values(formulario.controls).forEach((control) => {
+      if (!control.hasError('api')) {
+        return;
+      }
+
+      const errores = { ...(control.errors ?? {}) };
+      delete errores['api'];
+      control.setErrors(Object.keys(errores).length ? errores : null);
+    });
+  }
+
+  private establecerErrorCampo(formulario: FormGroup, nombre: string, mensaje: string): void {
+    const control = formulario.controls[nombre];
+    if (!control) {
+      return;
+    }
+
+    control.setErrors({ ...(control.errors ?? {}), api: mensaje });
+    control.markAsTouched();
+  }
+
+  private aplicarErroresApiFormulario(
+    formulario: FormGroup,
+    error: unknown,
+    mensajePredeterminado: string,
+  ): void {
+    const respuesta = error instanceof HttpErrorResponse
+      && error.error
+      && typeof error.error === 'object'
+      ? error.error as {
+        mensaje?: unknown;
+        message?: unknown;
+        errors?: unknown;
+        errores?: unknown;
+      }
+      : {};
+
+    let erroresAsignados = 0;
+    if (respuesta.errors && typeof respuesta.errors === 'object' && !Array.isArray(respuesta.errors)) {
+      Object.entries(respuesta.errors as Record<string, unknown>).forEach(([campoApi, valor]) => {
+        const campo = campoApi.split('.')[0];
+        if (!formulario.controls[campo]) {
+          return;
+        }
+
+        const mensaje = Array.isArray(valor) ? String(valor[0] ?? '') : String(valor ?? '');
+        if (!mensaje) {
+          return;
+        }
+
+        this.establecerErrorCampo(formulario, campo, this.normalizarMensajeCampoApi(campo, mensaje));
+        erroresAsignados++;
+      });
+    }
+
+    if (erroresAsignados > 0) {
+      this.errorFormularioApi.set('');
+      return;
+    }
+
+    const erroresGenerales = Array.isArray(respuesta.errores)
+      ? respuesta.errores.filter((item): item is string => typeof item === 'string').join(' ')
+      : '';
+    const mensaje = typeof respuesta.mensaje === 'string'
+      ? respuesta.mensaje
+      : typeof respuesta.message === 'string'
+        ? respuesta.message
+        : erroresGenerales || mensajePredeterminado;
+    this.errorFormularioApi.set(mensaje);
+  }
+
+  private normalizarMensajeCampoApi(campo: string, mensaje: string): string {
+    if (/already been taken|ya ha sido registrado|ya existe/i.test(mensaje)) {
+      if (campo === 'dni') {
+        return 'Este DNI ya esta registrado.';
+      }
+      if (campo === 'codigo') {
+        return 'Este codigo de obra ya esta registrado.';
+      }
+      return 'Este valor ya esta registrado.';
+    }
+    if (/selected .* is invalid|seleccionado.*no es valido/i.test(mensaje)) {
+      return 'La opcion seleccionada ya no esta disponible.';
+    }
+    if (/after or equal|posterior o igual/i.test(mensaje)) {
+      return 'La fecha fin debe ser igual o posterior a la fecha de inicio.';
+    }
+    if (/must be 8 digits|debe tener 8 digitos/i.test(mensaje)) {
+      return 'Ingresa un DNI de 8 digitos.';
+    }
+    if (/field is required|campo.*obligatorio/i.test(mensaje)) {
+      return 'Este campo es obligatorio.';
+    }
+
+    return mensaje;
+  }
+
+  private mensajeErrorApi(error: unknown, mensajePredeterminado: string): string {
+    if (error instanceof HttpErrorResponse) {
+      if (typeof error.error?.mensaje === 'string') {
+        return error.error.mensaje;
+      }
+      if (typeof error.error?.message === 'string') {
+        return error.error.message;
+      }
+    }
+
+    return mensajePredeterminado;
+  }
+
   private prepararNuevoTrabajador(): void {
     this.trabajadorEditandoId.set(null);
     this.trabajadorForm.reset({
       nombres: '',
       apellidos: '',
       dni: '',
-      cargo: '',
+      cargoId: null,
       estado: 'activo',
     });
   }
@@ -2926,7 +3433,7 @@ export class PanelComponent {
   }
 
   private esVistaMantenedor(vista: Vista): vista is VistaMantenedor {
-    return ['trabajadores', 'cargos', 'clientes', 'categorias-gasto', 'tipos-ingreso'].includes(vista);
+    return ['trabajadores', 'cargos', 'clientes', 'obras-clientes', 'obras-trabajadores', 'categorias-gasto', 'tipos-ingreso'].includes(vista);
   }
 
   private prepararNuevaPlanilla(): void {
@@ -2945,9 +3452,18 @@ export class PanelComponent {
       fechaFin: this.fechaIso(fin),
     });
 
-    this.diasPlanilla.set(Object.fromEntries(this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, this.diasBasePlanilla])));
-    this.horasExtrasPlanilla.set(Object.fromEntries(this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, 0])));
     this.planillaRangoVersion.update((valor) => valor + 1);
+    this.inicializarTrabajadoresPlanilla();
+  }
+
+  private inicializarTrabajadoresPlanilla(): void {
+    const diasIniciales = Math.min(this.diasBasePlanilla, this.maximoDiasTrabajadorPlanilla());
+    this.diasPlanilla.set(Object.fromEntries(
+      this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, diasIniciales]),
+    ));
+    this.horasExtrasPlanilla.set(Object.fromEntries(
+      this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, 0]),
+    ));
   }
 
   private diasEntreFechas(inicio: string, fin: string): number {

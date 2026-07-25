@@ -185,23 +185,77 @@ class DatosConstruccionController extends Controller
     public function obras(): JsonResponse
     {
         $totales = $this->totalesFinancierosObras();
+        $clientesPorObra = DB::table('obra_cliente')
+            ->join('clientes', 'clientes.id', '=', 'obra_cliente.cliente_id')
+            ->select(
+                'obra_cliente.obra_id',
+                'clientes.id',
+                'clientes.razon_social as nombre',
+                'clientes.estado',
+            )
+            ->orderBy('clientes.apellidos')
+            ->orderBy('clientes.nombres')
+            ->get()
+            ->groupBy('obra_id');
+        $trabajadoresPorObra = DB::table('obra_trabajador')
+            ->join('trabajadores', 'trabajadores.id', '=', 'obra_trabajador.trabajador_id')
+            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
+            ->select(
+                'obra_trabajador.obra_id',
+                'trabajadores.id',
+                'trabajadores.nombres',
+                'trabajadores.apellidos',
+                'trabajadores.estado',
+                'cargos.nombre as cargo',
+            )
+            ->orderBy('trabajadores.apellidos')
+            ->orderBy('trabajadores.nombres')
+            ->get()
+            ->groupBy('obra_id');
 
         $obras = DB::table('obras')
-            ->join('clientes', 'clientes.id', '=', 'obras.cliente_id')
+            ->leftJoin('clientes as cliente_principal', 'cliente_principal.id', '=', 'obras.cliente_principal_id')
             ->join('usuarios', 'usuarios.id', '=', 'obras.responsable_id')
-            ->select('obras.*', 'clientes.razon_social as cliente', 'usuarios.nombre as responsable')
+            ->select(
+                'obras.*',
+                'cliente_principal.razon_social as cliente_principal',
+                'usuarios.nombre as responsable',
+            )
             ->orderBy('obras.codigo')
             ->get()
-            ->map(function ($obra) use ($totales) {
+            ->map(function ($obra) use ($totales, $clientesPorObra, $trabajadoresPorObra) {
                 $ingresos = $this->totalObra($totales['ingresos'], (int) $obra->id);
                 $gastos = $this->totalObra($totales['gastos'], (int) $obra->id)
                     + $this->totalObra($totales['planillas'], (int) $obra->id);
+                $clientes = $clientesPorObra->get($obra->id, collect())
+                    ->map(fn ($cliente) => [
+                        'id' => (int) $cliente->id,
+                        'nombre' => $cliente->nombre,
+                        'estado' => $cliente->estado,
+                        'esPrincipal' => (int) $cliente->id === (int) $obra->cliente_principal_id,
+                    ])
+                    ->values();
+                $trabajadores = $trabajadoresPorObra->get($obra->id, collect())
+                    ->map(fn ($trabajador) => [
+                        'id' => (int) $trabajador->id,
+                        'nombre' => trim($trabajador->nombres.' '.$trabajador->apellidos),
+                        'cargo' => $trabajador->cargo,
+                        'estado' => $trabajador->estado,
+                    ])
+                    ->values();
 
                 return [
                     'id' => $obra->id,
                     'codigo' => $obra->codigo,
                     'nombre' => $obra->nombre,
-                    'cliente' => $obra->cliente,
+                    'clientePrincipalId' => $obra->cliente_principal_id
+                        ? (int) $obra->cliente_principal_id
+                        : null,
+                    'clienteIds' => $clientes->pluck('id')->all(),
+                    'clientes' => $clientes,
+                    'trabajadorIds' => $trabajadores->pluck('id')->all(),
+                    'trabajadores' => $trabajadores,
+                    'cliente' => $obra->cliente_principal ?? 'Sin cliente principal',
                     'responsable' => $obra->responsable,
                     'ubicacion' => $obra->ubicacion,
                     'presupuesto' => (float) $obra->presupuesto_aprobado,
@@ -223,7 +277,7 @@ class DatosConstruccionController extends Controller
         $datos = $request->validate([
             'codigo' => ['required', 'string', 'max:30', 'unique:obras,codigo'],
             'nombre' => ['required', 'string', 'max:180'],
-            'cliente' => ['required', 'string', 'max:180', 'exists:clientes,razon_social'],
+            'clientePrincipalId' => ['nullable', 'integer', 'exists:clientes,id'],
             'ubicacion' => ['required', 'string', 'max:220'],
             'presupuesto' => ['required', 'numeric', 'min:0'],
             'avance' => ['required', 'integer', 'min:0', 'max:100'],
@@ -238,12 +292,10 @@ class DatosConstruccionController extends Controller
         }
 
         return DB::transaction(function () use ($datos, $responsableId): JsonResponse {
-            $clienteId = $this->resolverClienteObra($datos);
-
-            DB::table('obras')->insert([
+            $obraId = DB::table('obras')->insertGetId([
                 'codigo' => $datos['codigo'],
                 'nombre' => $datos['nombre'],
-                'cliente_id' => $clienteId,
+                'cliente_principal_id' => $datos['clientePrincipalId'] ?? null,
                 'responsable_id' => $responsableId,
                 'ubicacion' => $datos['ubicacion'],
                 'presupuesto_aprobado' => $datos['presupuesto'],
@@ -258,6 +310,15 @@ class DatosConstruccionController extends Controller
                 'updated_at' => now(),
             ]);
 
+            if (! empty($datos['clientePrincipalId'])) {
+                DB::table('obra_cliente')->insert([
+                    'obra_id' => $obraId,
+                    'cliente_id' => $datos['clientePrincipalId'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
             return $this->ok(null, 'Obra creada correctamente.', 201);
         });
     }
@@ -271,7 +332,7 @@ class DatosConstruccionController extends Controller
         $datos = $request->validate([
             'codigo' => ['required', 'string', 'max:30', Rule::unique('obras', 'codigo')->ignore($id)],
             'nombre' => ['required', 'string', 'max:180'],
-            'cliente' => ['required', 'string', 'max:180', 'exists:clientes,razon_social'],
+            'clientePrincipalId' => ['nullable', 'integer', 'exists:clientes,id'],
             'ubicacion' => ['required', 'string', 'max:220'],
             'presupuesto' => ['required', 'numeric', 'min:0'],
             'avance' => ['required', 'integer', 'min:0', 'max:100'],
@@ -281,11 +342,10 @@ class DatosConstruccionController extends Controller
         ]);
 
         DB::transaction(function () use ($datos, $id): void {
-            $clienteId = $this->resolverClienteObra($datos);
             DB::table('obras')->where('id', $id)->update([
                 'codigo' => $datos['codigo'],
                 'nombre' => $datos['nombre'],
-                'cliente_id' => $clienteId,
+                'cliente_principal_id' => $datos['clientePrincipalId'] ?? null,
                 'ubicacion' => $datos['ubicacion'],
                 'presupuesto_aprobado' => $datos['presupuesto'],
                 'porcentaje_avance' => $datos['avance'],
@@ -294,9 +354,181 @@ class DatosConstruccionController extends Controller
                 'fecha_fin_estimada' => $datos['fechaFin'],
                 'updated_at' => now(),
             ]);
+
+            if (! empty($datos['clientePrincipalId'])) {
+                DB::table('obra_cliente')->insertOrIgnore([
+                    'obra_id' => $id,
+                    'cliente_id' => $datos['clientePrincipalId'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
         });
 
         return $this->ok(null, 'Obra actualizada correctamente.');
+    }
+
+    public function actualizarClientesObra(Request $request, int $id): JsonResponse
+    {
+        if (! DB::table('obras')->where('id', $id)->exists()) {
+            return $this->error('Obra no encontrada.', 404);
+        }
+
+        $datos = $request->validate([
+            'clienteIds' => ['present', 'array'],
+            'clienteIds.*' => ['integer', 'distinct', 'exists:clientes,id'],
+            'clientePrincipalId' => ['nullable', 'integer', 'exists:clientes,id'],
+        ]);
+
+        $clienteIds = collect($datos['clienteIds'] ?? [])
+            ->map(fn ($clienteId) => (int) $clienteId)
+            ->unique()
+            ->values();
+        $clientePrincipalId = isset($datos['clientePrincipalId'])
+            ? (int) $datos['clientePrincipalId']
+            : null;
+
+        if ($clientePrincipalId && ! $clienteIds->contains($clientePrincipalId)) {
+            throw ValidationException::withMessages([
+                'clientePrincipalId' => ['El cliente principal debe estar incluido entre los clientes asociados.'],
+            ]);
+        }
+
+        $clientesActuales = DB::table('obra_cliente')
+            ->where('obra_id', $id)
+            ->pluck('cliente_id')
+            ->map(fn ($clienteId) => (int) $clienteId);
+        $clientesNuevos = $clienteIds->diff($clientesActuales);
+        $clienteInactivo = DB::table('clientes')
+            ->whereIn('id', $clientesNuevos)
+            ->where('estado', 'inactivo')
+            ->value('razon_social');
+
+        if ($clienteInactivo) {
+            throw ValidationException::withMessages([
+                'clienteIds' => ["El cliente {$clienteInactivo} esta inactivo y no puede asignarse a una obra."],
+            ]);
+        }
+
+        $clientesConIngresos = DB::table('ingresos')
+            ->join('clientes', 'clientes.id', '=', 'ingresos.cliente_id')
+            ->where('ingresos.obra_id', $id)
+            ->when(
+                $clienteIds->isNotEmpty(),
+                fn ($consulta) => $consulta->whereNotIn('ingresos.cliente_id', $clienteIds->all()),
+            )
+            ->pluck('clientes.razon_social')
+            ->unique()
+            ->values();
+
+        if ($clientesConIngresos->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'clienteIds' => [
+                    'No puedes retirar clientes con ingresos registrados: '.$clientesConIngresos->join(', ').'.',
+                ],
+            ]);
+        }
+
+        DB::transaction(function () use ($id, $clienteIds, $clientePrincipalId): void {
+            DB::table('obra_cliente')
+                ->where('obra_id', $id)
+                ->when(
+                    $clienteIds->isNotEmpty(),
+                    fn ($consulta) => $consulta->whereNotIn('cliente_id', $clienteIds->all()),
+                )
+                ->delete();
+
+            foreach ($clienteIds as $clienteId) {
+                DB::table('obra_cliente')->insertOrIgnore([
+                    'obra_id' => $id,
+                    'cliente_id' => $clienteId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            DB::table('obras')->where('id', $id)->update([
+                'cliente_principal_id' => $clientePrincipalId,
+                'updated_at' => now(),
+            ]);
+        });
+
+        return $this->ok(null, 'Clientes de la obra actualizados correctamente.');
+    }
+
+    public function actualizarTrabajadoresObra(Request $request, int $id): JsonResponse
+    {
+        if (! DB::table('obras')->where('id', $id)->exists()) {
+            return $this->error('Obra no encontrada.', 404);
+        }
+
+        $datos = $request->validate([
+            'trabajadorIds' => ['present', 'array'],
+            'trabajadorIds.*' => ['integer', 'distinct', 'exists:trabajadores,id'],
+        ]);
+
+        $trabajadorIds = collect($datos['trabajadorIds'] ?? [])
+            ->map(fn ($trabajadorId) => (int) $trabajadorId)
+            ->unique()
+            ->values();
+        $trabajadoresActuales = DB::table('obra_trabajador')
+            ->where('obra_id', $id)
+            ->pluck('trabajador_id')
+            ->map(fn ($trabajadorId) => (int) $trabajadorId);
+        $trabajadoresNuevos = $trabajadorIds->diff($trabajadoresActuales);
+        $trabajadorInactivo = DB::table('trabajadores')
+            ->whereIn('id', $trabajadoresNuevos)
+            ->where('estado', 'inactivo')
+            ->first(['nombres', 'apellidos']);
+
+        if ($trabajadorInactivo) {
+            $nombreTrabajadorInactivo = trim($trabajadorInactivo->nombres.' '.$trabajadorInactivo->apellidos);
+            throw ValidationException::withMessages([
+                'trabajadorIds' => ["{$nombreTrabajadorInactivo} esta inactivo y no puede asignarse a una obra."],
+            ]);
+        }
+
+        $trabajadoresRetirados = $trabajadoresActuales->diff($trabajadorIds);
+        $trabajadoresEnPlanillasPendientes = DB::table('planilla_detalles')
+            ->join('planillas', 'planillas.id', '=', 'planilla_detalles.planilla_id')
+            ->join('trabajadores', 'trabajadores.id', '=', 'planilla_detalles.trabajador_id')
+            ->where('planillas.obra_id', $id)
+            ->whereIn('planilla_detalles.trabajador_id', $trabajadoresRetirados)
+            ->whereRaw('LOWER(planillas.estado) = ?', ['pendiente'])
+            ->get(['trabajadores.nombres', 'trabajadores.apellidos'])
+            ->map(fn ($trabajador) => trim($trabajador->nombres.' '.$trabajador->apellidos))
+            ->unique()
+            ->values();
+
+        if ($trabajadoresEnPlanillasPendientes->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'trabajadorIds' => [
+                    'No puedes retirar trabajadores incluidos en planillas pendientes: '
+                    .$trabajadoresEnPlanillasPendientes->join(', ').'.',
+                ],
+            ]);
+        }
+
+        DB::transaction(function () use ($id, $trabajadorIds): void {
+            DB::table('obra_trabajador')
+                ->where('obra_id', $id)
+                ->when(
+                    $trabajadorIds->isNotEmpty(),
+                    fn ($consulta) => $consulta->whereNotIn('trabajador_id', $trabajadorIds->all()),
+                )
+                ->delete();
+
+            foreach ($trabajadorIds as $trabajadorId) {
+                DB::table('obra_trabajador')->insertOrIgnore([
+                    'obra_id' => $id,
+                    'trabajador_id' => $trabajadorId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+
+        return $this->ok(null, 'Trabajadores de la obra actualizados correctamente.');
     }
 
     public function actualizarEstadoObra(Request $request, int $id): JsonResponse
@@ -341,25 +573,32 @@ class DatosConstruccionController extends Controller
     public function trabajadores(): JsonResponse
     {
         $trabajadores = DB::table('trabajadores')
+            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
             ->leftJoin('planilla_detalles', 'planilla_detalles.trabajador_id', '=', 'trabajadores.id')
+            ->leftJoin('asistencias', 'asistencias.trabajador_id', '=', 'trabajadores.id')
             ->select(
                 'trabajadores.id',
                 'trabajadores.nombres',
                 'trabajadores.apellidos',
                 'trabajadores.dni',
-                'trabajadores.cargo',
+                'trabajadores.cargo_id',
                 'trabajadores.sueldo',
                 'trabajadores.estado',
+                'cargos.codigo as cargo',
+                'cargos.nombre as cargo_nombre',
             )
             ->selectRaw('COUNT(DISTINCT planilla_detalles.planilla_id) AS apariciones_planillas')
+            ->selectRaw('COUNT(DISTINCT asistencias.id) AS registros_asistencia')
             ->groupBy(
                 'trabajadores.id',
                 'trabajadores.nombres',
                 'trabajadores.apellidos',
                 'trabajadores.dni',
-                'trabajadores.cargo',
+                'trabajadores.cargo_id',
                 'trabajadores.sueldo',
                 'trabajadores.estado',
+                'cargos.codigo',
+                'cargos.nombre',
             )
             ->orderBy('apellidos')
             ->orderBy('nombres')
@@ -369,10 +608,15 @@ class DatosConstruccionController extends Controller
                 'nombres' => $trabajador->nombres,
                 'apellidos' => $trabajador->apellidos,
                 'dni' => $trabajador->dni,
+                'cargoId' => (int) $trabajador->cargo_id,
                 'cargo' => $trabajador->cargo,
+                'cargoNombre' => $trabajador->cargo_nombre,
                 'sueldo' => (float) $trabajador->sueldo,
                 'estado' => $trabajador->estado,
                 'aparicionesPlanillas' => (int) $trabajador->apariciones_planillas,
+                'registrosAsistencia' => (int) $trabajador->registros_asistencia,
+                'tieneHistorial' => (int) $trabajador->apariciones_planillas > 0
+                    || (int) $trabajador->registros_asistencia > 0,
             ]);
 
         return $this->ok($trabajadores);
@@ -437,7 +681,7 @@ class DatosConstruccionController extends Controller
             return $this->error('Ya existe un cargo con ese nombre.', 422);
         }
 
-        DB::transaction(function () use ($id, $cargoActual, $datos, $codigo): void {
+        DB::transaction(function () use ($id, $datos, $codigo): void {
             DB::table('cargos')->where('id', $id)->update([
                 'codigo' => $codigo,
                 'nombre' => $datos['nombre'],
@@ -446,18 +690,10 @@ class DatosConstruccionController extends Controller
                 'updated_at' => now(),
             ]);
 
-            if ($cargoActual->codigo !== $codigo) {
-                DB::table('trabajadores')->where('cargo', $cargoActual->codigo)->update([
-                    'cargo' => $codigo,
-                    'sueldo' => $datos['sueldo'],
-                    'updated_at' => now(),
-                ]);
-            } else {
-                DB::table('trabajadores')->where('cargo', $codigo)->update([
-                    'sueldo' => $datos['sueldo'],
-                    'updated_at' => now(),
-                ]);
-            }
+            DB::table('trabajadores')->where('cargo_id', $id)->update([
+                'sueldo' => $datos['sueldo'],
+                'updated_at' => now(),
+            ]);
         });
 
         return $this->ok(null, 'Cargo actualizado correctamente.');
@@ -470,7 +706,7 @@ class DatosConstruccionController extends Controller
             return $this->error('Cargo no encontrado.', 404);
         }
 
-        $enUso = DB::table('trabajadores')->where('cargo', $cargo->codigo)->exists();
+        $enUso = DB::table('trabajadores')->where('cargo_id', $id)->exists();
         if ($enUso) {
             return $this->error('No se puede eliminar un cargo asignado a trabajadores.', 422);
         }
@@ -519,23 +755,15 @@ class DatosConstruccionController extends Controller
         }
 
         $datos = $this->validarCliente($request, $id);
-        DB::transaction(function () use ($cliente, $datos, $id): void {
-            DB::table('clientes')->where('id', $id)->update([
-                'razon_social' => $datos['nombreCompleto'],
-                'nombres' => $datos['nombres'],
-                'apellidos' => $datos['apellidos'],
-                'telefono' => $datos['telefono'],
-                'direccion' => $datos['direccion'] ?? null,
-                'estado' => $datos['estado'],
-                'updated_at' => now(),
-            ]);
-            if ($cliente->razon_social !== $datos['nombreCompleto']) {
-                DB::table('ingresos')->where('cliente', $cliente->razon_social)->update([
-                    'cliente' => $datos['nombreCompleto'],
-                    'updated_at' => now(),
-                ]);
-            }
-        });
+        DB::table('clientes')->where('id', $id)->update([
+            'razon_social' => $datos['nombreCompleto'],
+            'nombres' => $datos['nombres'],
+            'apellidos' => $datos['apellidos'],
+            'telefono' => $datos['telefono'],
+            'direccion' => $datos['direccion'] ?? null,
+            'estado' => $datos['estado'],
+            'updated_at' => now(),
+        ]);
 
         return $this->ok(null, 'Cliente actualizado correctamente.');
     }
@@ -546,7 +774,11 @@ class DatosConstruccionController extends Controller
         if (! $cliente) {
             return $this->error('Cliente no encontrado.', 404);
         }
-        if (DB::table('obras')->where('cliente_id', $id)->exists() || DB::table('ingresos')->where('cliente', $cliente->razon_social)->exists()) {
+        if (
+            DB::table('obra_cliente')->where('cliente_id', $id)->exists()
+            || DB::table('obras')->where('cliente_principal_id', $id)->exists()
+            || DB::table('ingresos')->where('cliente_id', $id)->exists()
+        ) {
             return $this->error('No se puede eliminar un cliente asociado a obras o ingresos. Puedes marcarlo como inactivo.', 422);
         }
         DB::table('clientes')->where('id', $id)->delete();
@@ -580,12 +812,7 @@ class DatosConstruccionController extends Controller
             'nombre' => ['required', 'string', 'max:90', Rule::unique('categorias_gasto', 'nombre')->ignore($id)],
             'estado' => ['required', Rule::in(['activo', 'inactivo'])],
         ]);
-        DB::transaction(function () use ($categoria, $datos, $id): void {
-            DB::table('categorias_gasto')->where('id', $id)->update([...$datos, 'updated_at' => now()]);
-            if ($categoria->nombre !== $datos['nombre']) {
-                DB::table('gastos')->where('categoria', $categoria->nombre)->update(['categoria' => $datos['nombre'], 'updated_at' => now()]);
-            }
-        });
+        DB::table('categorias_gasto')->where('id', $id)->update([...$datos, 'updated_at' => now()]);
 
         return $this->ok(null, 'Categoria de gasto actualizada correctamente.');
     }
@@ -596,7 +823,7 @@ class DatosConstruccionController extends Controller
         if (! $categoria) {
             return $this->error('Categoria de gasto no encontrada.', 404);
         }
-        if (DB::table('gastos')->where('categoria', $categoria->nombre)->exists()) {
+        if (DB::table('gastos')->where('categoria_gasto_id', $id)->exists()) {
             return $this->error('No se puede eliminar una categoria que tiene gastos. Puedes marcarla como inactiva.', 422);
         }
         DB::table('categorias_gasto')->where('id', $id)->delete();
@@ -630,12 +857,7 @@ class DatosConstruccionController extends Controller
             'nombre' => ['required', 'string', 'max:80', Rule::unique('tipos_ingreso', 'nombre')->ignore($id)],
             'estado' => ['required', Rule::in(['activo', 'inactivo'])],
         ]);
-        DB::transaction(function () use ($tipo, $datos, $id): void {
-            DB::table('tipos_ingreso')->where('id', $id)->update([...$datos, 'updated_at' => now()]);
-            if ($tipo->nombre !== $datos['nombre']) {
-                DB::table('ingresos')->where('tipo', $tipo->nombre)->update(['tipo' => $datos['nombre'], 'updated_at' => now()]);
-            }
-        });
+        DB::table('tipos_ingreso')->where('id', $id)->update([...$datos, 'updated_at' => now()]);
 
         return $this->ok(null, 'Tipo de ingreso actualizado correctamente.');
     }
@@ -646,7 +868,7 @@ class DatosConstruccionController extends Controller
         if (! $tipo) {
             return $this->error('Tipo de ingreso no encontrado.', 404);
         }
-        if (DB::table('ingresos')->where('tipo', $tipo->nombre)->exists()) {
+        if (DB::table('ingresos')->where('tipo_ingreso_id', $id)->exists()) {
             return $this->error('No se puede eliminar un tipo que tiene ingresos. Puedes marcarlo como inactivo.', 422);
         }
         DB::table('tipos_ingreso')->where('id', $id)->delete();
@@ -660,17 +882,17 @@ class DatosConstruccionController extends Controller
             'nombres' => ['required', 'string', 'max:90'],
             'apellidos' => ['required', 'string', 'max:120'],
             'dni' => ['required', 'digits:8', 'unique:trabajadores,dni'],
-            'cargo' => ['required', 'exists:cargos,codigo'],
+            'cargoId' => ['required', 'integer', 'exists:cargos,id'],
             'estado' => ['required', Rule::in(['activo', 'inactivo'])],
         ]);
 
-        $cargo = DB::table('cargos')->where('codigo', $datos['cargo'])->first();
+        $cargo = DB::table('cargos')->where('id', $datos['cargoId'])->first();
 
         DB::table('trabajadores')->insert([
             'nombres' => $datos['nombres'],
             'apellidos' => $datos['apellidos'],
             'dni' => $datos['dni'],
-            'cargo' => $datos['cargo'],
+            'cargo_id' => $datos['cargoId'],
             'sueldo' => $cargo->sueldo,
             'estado' => $datos['estado'],
             'created_at' => now(),
@@ -690,14 +912,18 @@ class DatosConstruccionController extends Controller
             'nombres' => ['required', 'string', 'max:90'],
             'apellidos' => ['required', 'string', 'max:120'],
             'dni' => ['required', 'digits:8', Rule::unique('trabajadores', 'dni')->ignore($id)],
-            'cargo' => ['required', 'exists:cargos,codigo'],
+            'cargoId' => ['required', 'integer', 'exists:cargos,id'],
             'estado' => ['required', Rule::in(['activo', 'inactivo'])],
         ]);
 
-        $cargo = DB::table('cargos')->where('codigo', $datos['cargo'])->first();
+        $cargo = DB::table('cargos')->where('id', $datos['cargoId'])->first();
 
         DB::table('trabajadores')->where('id', $id)->update([
-            ...$datos,
+            'nombres' => $datos['nombres'],
+            'apellidos' => $datos['apellidos'],
+            'dni' => $datos['dni'],
+            'cargo_id' => $datos['cargoId'],
+            'estado' => $datos['estado'],
             'sueldo' => $cargo->sueldo,
             'updated_at' => now(),
         ]);
@@ -725,11 +951,22 @@ class DatosConstruccionController extends Controller
 
     public function eliminarTrabajador(int $id): JsonResponse
     {
-        $eliminado = DB::table('trabajadores')->where('id', $id)->delete();
-
-        if (! $eliminado) {
+        $trabajador = DB::table('trabajadores')->where('id', $id)->first();
+        if (! $trabajador) {
             return $this->error('Trabajador no encontrado.', 404);
         }
+
+        $planillas = DB::table('planilla_detalles')->where('trabajador_id', $id)->count();
+        $asistencias = DB::table('asistencias')->where('trabajador_id', $id)->count();
+        if ($planillas > 0 || $asistencias > 0) {
+            return $this->error(
+                "El trabajador tiene historial asociado ({$planillas} detalles de planilla y {$asistencias} asistencias). "
+                .'No puede eliminarse; debe pasar a Inactivo para conservar la trazabilidad.',
+                409,
+            );
+        }
+
+        DB::table('trabajadores')->where('id', $id)->delete();
 
         return $this->ok(null, 'Trabajador eliminado correctamente.');
     }
@@ -753,7 +990,8 @@ class DatosConstruccionController extends Controller
     {
         return $this->ok(DB::table('asistencias')
             ->join('trabajadores', 'trabajadores.id', '=', 'asistencias.trabajador_id')
-            ->select('asistencias.*', 'trabajadores.nombres', 'trabajadores.apellidos', 'trabajadores.cargo')
+            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
+            ->select('asistencias.*', 'trabajadores.nombres', 'trabajadores.apellidos', 'cargos.codigo as cargo')
             ->orderBy('trabajadores.apellidos')
             ->get()
             ->map(fn ($asistencia) => [
@@ -807,7 +1045,8 @@ class DatosConstruccionController extends Controller
 
         $detalles = DB::table('planilla_detalles')
             ->join('trabajadores', 'trabajadores.id', '=', 'planilla_detalles.trabajador_id')
-            ->select('planilla_detalles.*', 'trabajadores.nombres', 'trabajadores.apellidos', 'trabajadores.cargo')
+            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
+            ->select('planilla_detalles.*', 'trabajadores.nombres', 'trabajadores.apellidos', 'cargos.codigo as cargo')
             ->where('planilla_detalles.planilla_id', $id)
             ->orderBy('trabajadores.apellidos')
             ->orderBy('trabajadores.nombres')
@@ -841,13 +1080,21 @@ class DatosConstruccionController extends Controller
 
     public function actualizarEstadoPlanilla(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('planillas')->where('id', $id)->exists()) {
+        $planilla = DB::table('planillas')->where('id', $id)->first();
+        if (! $planilla) {
             return $this->error('Planilla no encontrada.', 404);
         }
 
         $datos = $request->validate([
             'estado' => ['required', Rule::in(['Pendiente', 'Pagada'])],
         ]);
+
+        if ($this->estadoPlanilla($planilla->estado) === 'Pagada' && $datos['estado'] !== 'Pagada') {
+            return $this->error(
+                'Una planilla pagada forma parte del historial y no puede volver a Pendiente.',
+                422,
+            );
+        }
 
         DB::table('planillas')->where('id', $id)->update([
             'estado' => $datos['estado'],
@@ -980,9 +1227,15 @@ class DatosConstruccionController extends Controller
 
     public function gastos(): JsonResponse
     {
-        return $this->ok(DB::table('gastos')->orderByDesc('fecha')->get()->map(fn ($gasto) => [
+        return $this->ok(DB::table('gastos')
+            ->join('categorias_gasto', 'categorias_gasto.id', '=', 'gastos.categoria_gasto_id')
+            ->select('gastos.*', 'categorias_gasto.nombre as categoria')
+            ->orderByDesc('gastos.fecha')
+            ->get()
+            ->map(fn ($gasto) => [
             'id' => $gasto->id,
             'obraId' => $gasto->obra_id,
+            'categoriaGastoId' => (int) $gasto->categoria_gasto_id,
             'categoria' => $gasto->categoria,
             'descripcion' => $gasto->descripcion,
             'monto' => (float) $gasto->monto,
@@ -995,7 +1248,7 @@ class DatosConstruccionController extends Controller
     {
         $datos = $request->validate([
             'obraId' => ['required', 'exists:obras,id'],
-            'categoria' => ['required', 'string', 'max:90', 'exists:categorias_gasto,nombre'],
+            'categoriaGastoId' => ['required', 'integer', 'exists:categorias_gasto,id'],
             'descripcion' => ['required', 'string', 'max:240'],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'fecha' => ['required', 'date'],
@@ -1005,7 +1258,7 @@ class DatosConstruccionController extends Controller
         DB::transaction(function () use ($datos): void {
             DB::table('gastos')->insert([
                 'obra_id' => $datos['obraId'],
-                'categoria' => $datos['categoria'],
+                'categoria_gasto_id' => $datos['categoriaGastoId'],
                 'descripcion' => $datos['descripcion'],
                 'monto' => $datos['monto'],
                 'fecha' => $datos['fecha'],
@@ -1026,9 +1279,16 @@ class DatosConstruccionController extends Controller
             return $this->error('Gasto no encontrado.', 404);
         }
 
+        if (Str::lower($gasto->estado) === 'pagado') {
+            return $this->error(
+                'El gasto ya fue pagado y no puede modificarse. Registra un movimiento de correccion para conservar el historial.',
+                422,
+            );
+        }
+
         $datos = $request->validate([
             'obraId' => ['required', 'exists:obras,id'],
-            'categoria' => ['required', 'string', 'max:90', 'exists:categorias_gasto,nombre'],
+            'categoriaGastoId' => ['required', 'integer', 'exists:categorias_gasto,id'],
             'descripcion' => ['required', 'string', 'max:240'],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'fecha' => ['required', 'date'],
@@ -1039,7 +1299,7 @@ class DatosConstruccionController extends Controller
             DB::table('obras')->where('id', $gasto->obra_id)->decrement('gastos_acumulados', $gasto->monto);
             DB::table('gastos')->where('id', $id)->update([
                 'obra_id' => $datos['obraId'],
-                'categoria' => $datos['categoria'],
+                'categoria_gasto_id' => $datos['categoriaGastoId'],
                 'descripcion' => $datos['descripcion'],
                 'monto' => $datos['monto'],
                 'fecha' => $datos['fecha'],
@@ -1054,18 +1314,26 @@ class DatosConstruccionController extends Controller
 
     public function actualizarEstadoGasto(Request $request, int $id): JsonResponse
     {
+        $gasto = DB::table('gastos')->where('id', $id)->first();
+        if (! $gasto) {
+            return $this->error('Gasto no encontrado.', 404);
+        }
+
         $datos = $request->validate([
             'estado' => ['required', Rule::in(['pendiente', 'pagado'])],
         ]);
 
-        $actualizados = DB::table('gastos')->where('id', $id)->update([
+        if (Str::lower($gasto->estado) === 'pagado' && $datos['estado'] !== 'pagado') {
+            return $this->error(
+                'Un gasto pagado forma parte del historial y no puede volver a Pendiente.',
+                422,
+            );
+        }
+
+        DB::table('gastos')->where('id', $id)->update([
             'estado' => $datos['estado'],
             'updated_at' => now(),
         ]);
-
-        if (! $actualizados && ! DB::table('gastos')->where('id', $id)->exists()) {
-            return $this->error('Gasto no encontrado.', 404);
-        }
 
         return $this->ok(null, 'Estado del gasto actualizado correctamente.');
     }
@@ -1075,6 +1343,13 @@ class DatosConstruccionController extends Controller
         $gasto = DB::table('gastos')->where('id', $id)->first();
         if (! $gasto) {
             return $this->error('Gasto no encontrado.', 404);
+        }
+
+        if (Str::lower($gasto->estado) === 'pagado') {
+            return $this->error(
+                'El gasto esta pagado y no puede eliminarse porque forma parte del historial financiero.',
+                409,
+            );
         }
 
         DB::transaction(function () use ($gasto, $id): void {
@@ -1087,10 +1362,22 @@ class DatosConstruccionController extends Controller
 
     public function ingresos(): JsonResponse
     {
-        return $this->ok(DB::table('ingresos')->orderByDesc('fecha')->get()->map(fn ($ingreso) => [
+        return $this->ok(DB::table('ingresos')
+            ->join('clientes', 'clientes.id', '=', 'ingresos.cliente_id')
+            ->join('tipos_ingreso', 'tipos_ingreso.id', '=', 'ingresos.tipo_ingreso_id')
+            ->select(
+                'ingresos.*',
+                'clientes.razon_social as cliente',
+                'tipos_ingreso.nombre as tipo',
+            )
+            ->orderByDesc('ingresos.fecha')
+            ->get()
+            ->map(fn ($ingreso) => [
             'id' => $ingreso->id,
             'obraId' => $ingreso->obra_id,
+            'clienteId' => (int) $ingreso->cliente_id,
             'cliente' => $ingreso->cliente,
+            'tipoIngresoId' => (int) $ingreso->tipo_ingreso_id,
             'tipo' => $ingreso->tipo,
             'monto' => (float) $ingreso->monto,
             'fecha' => $ingreso->fecha,
@@ -1100,20 +1387,13 @@ class DatosConstruccionController extends Controller
 
     public function registrarIngreso(Request $request): JsonResponse
     {
-        $datos = $request->validate([
-            'obraId' => ['required', 'exists:obras,id'],
-            'cliente' => ['required', 'string', 'max:180', 'exists:clientes,razon_social'],
-            'tipo' => ['required', 'string', 'max:80', 'exists:tipos_ingreso,nombre'],
-            'monto' => ['required', 'numeric', 'min:0'],
-            'fecha' => ['required', 'date'],
-            'estado' => ['required', Rule::in(['pendiente', 'pagado'])],
-        ]);
+        $datos = $this->validarDatosIngreso($request);
 
         DB::transaction(function () use ($datos): void {
             DB::table('ingresos')->insert([
                 'obra_id' => $datos['obraId'],
-                'cliente' => $datos['cliente'],
-                'tipo' => $datos['tipo'],
+                'cliente_id' => $datos['clienteId'],
+                'tipo_ingreso_id' => $datos['tipoIngresoId'],
                 'monto' => $datos['monto'],
                 'fecha' => $datos['fecha'],
                 'estado' => $datos['estado'],
@@ -1133,21 +1413,21 @@ class DatosConstruccionController extends Controller
             return $this->error('Ingreso no encontrado.', 404);
         }
 
-        $datos = $request->validate([
-            'obraId' => ['required', 'exists:obras,id'],
-            'cliente' => ['required', 'string', 'max:180', 'exists:clientes,razon_social'],
-            'tipo' => ['required', 'string', 'max:80', 'exists:tipos_ingreso,nombre'],
-            'monto' => ['required', 'numeric', 'min:0'],
-            'fecha' => ['required', 'date'],
-            'estado' => ['required', Rule::in(['pendiente', 'pagado'])],
-        ]);
+        if (Str::lower($ingreso->estado) === 'pagado') {
+            return $this->error(
+                'El ingreso ya fue pagado y no puede modificarse. Registra un movimiento de correccion para conservar el historial.',
+                422,
+            );
+        }
+
+        $datos = $this->validarDatosIngreso($request);
 
         DB::transaction(function () use ($datos, $ingreso, $id): void {
             DB::table('obras')->where('id', $ingreso->obra_id)->decrement('ingresos_recibidos', $ingreso->monto);
             DB::table('ingresos')->where('id', $id)->update([
                 'obra_id' => $datos['obraId'],
-                'cliente' => $datos['cliente'],
-                'tipo' => $datos['tipo'],
+                'cliente_id' => $datos['clienteId'],
+                'tipo_ingreso_id' => $datos['tipoIngresoId'],
                 'monto' => $datos['monto'],
                 'fecha' => $datos['fecha'],
                 'estado' => $datos['estado'],
@@ -1161,18 +1441,26 @@ class DatosConstruccionController extends Controller
 
     public function actualizarEstadoIngreso(Request $request, int $id): JsonResponse
     {
+        $ingreso = DB::table('ingresos')->where('id', $id)->first();
+        if (! $ingreso) {
+            return $this->error('Ingreso no encontrado.', 404);
+        }
+
         $datos = $request->validate([
             'estado' => ['required', Rule::in(['pendiente', 'pagado'])],
         ]);
 
-        $actualizados = DB::table('ingresos')->where('id', $id)->update([
+        if (Str::lower($ingreso->estado) === 'pagado' && $datos['estado'] !== 'pagado') {
+            return $this->error(
+                'Un ingreso pagado forma parte del historial y no puede volver a Pendiente.',
+                422,
+            );
+        }
+
+        DB::table('ingresos')->where('id', $id)->update([
             'estado' => $datos['estado'],
             'updated_at' => now(),
         ]);
-
-        if (! $actualizados && ! DB::table('ingresos')->where('id', $id)->exists()) {
-            return $this->error('Ingreso no encontrado.', 404);
-        }
 
         return $this->ok(null, 'Estado del ingreso actualizado correctamente.');
     }
@@ -1182,6 +1470,13 @@ class DatosConstruccionController extends Controller
         $ingreso = DB::table('ingresos')->where('id', $id)->first();
         if (! $ingreso) {
             return $this->error('Ingreso no encontrado.', 404);
+        }
+
+        if (Str::lower($ingreso->estado) === 'pagado') {
+            return $this->error(
+                'El ingreso esta pagado y no puede eliminarse porque forma parte del historial financiero.',
+                409,
+            );
         }
 
         DB::transaction(function () use ($ingreso, $id): void {
@@ -1246,11 +1541,6 @@ class DatosConstruccionController extends Controller
         ], $estado);
     }
 
-    private function resolverClienteObra(array $datos): int
-    {
-        return (int) DB::table('clientes')->where('razon_social', $datos['cliente'])->value('id');
-    }
-
     private function validarCliente(Request $request, ?int $id = null): array
     {
         $datos = $request->validate([
@@ -1296,6 +1586,10 @@ class DatosConstruccionController extends Controller
 
         $inicio = Carbon::parse($datos['fechaInicio'])->startOfDay();
         $fin = Carbon::parse($datos['fechaFin'])->startOfDay();
+        $diasPeriodo = $inicio->diffInDays($fin) + 1;
+        if ($diasPeriodo > 8) {
+            return $this->error('Una planilla semanal no puede abarcar mas de 8 dias.', 422);
+        }
         $planillaEnConflicto = DB::table('planillas')
             ->where('obra_id', $datos['obraId'])
             ->whereDate('fecha_inicio', '<=', $fin->toDateString())
@@ -1315,16 +1609,56 @@ class DatosConstruccionController extends Controller
             if ((float) $detalle['diasTrabajados'] <= 0 && (float) ($detalle['horasExtras'] ?? 0) <= 0) {
                 return $this->error('Cada trabajador incluido debe tener dias trabajados u horas extras.', 422);
             }
+            if ((float) $detalle['diasTrabajados'] > $diasPeriodo) {
+                return $this->error(
+                    "Los dias trabajados no pueden superar los {$diasPeriodo} dias del periodo seleccionado.",
+                    422,
+                );
+            }
+        }
+
+        $trabajadorIds = collect($datos['detalles'])
+            ->pluck('trabajadorId')
+            ->map(fn ($trabajadorId) => (int) $trabajadorId)
+            ->values();
+        $trabajadoresAsignados = DB::table('obra_trabajador')
+            ->where('obra_id', $datos['obraId'])
+            ->whereIn('trabajador_id', $trabajadorIds)
+            ->pluck('trabajador_id')
+            ->map(fn ($trabajadorId) => (int) $trabajadorId);
+        $trabajadoresNoAsignados = $trabajadorIds->diff($trabajadoresAsignados);
+
+        if ($trabajadoresNoAsignados->isNotEmpty()) {
+            $nombres = DB::table('trabajadores')
+                ->whereIn('id', $trabajadoresNoAsignados)
+                ->get(['nombres', 'apellidos'])
+                ->map(fn ($trabajador) => trim($trabajador->nombres.' '.$trabajador->apellidos))
+                ->join(', ');
+
+            return $this->error(
+                "Solo puedes incluir trabajadores asignados a la obra. Revisa: {$nombres}.",
+                422,
+            );
         }
 
         $trabajadores = DB::table('trabajadores')
-            ->whereIn('id', collect($datos['detalles'])->pluck('trabajadorId'))
+            ->whereIn('id', $trabajadorIds)
             ->where('estado', 'activo')
             ->get()
             ->keyBy('id');
 
         if ($trabajadores->count() !== count($datos['detalles'])) {
             return $this->error('Solo se pueden incluir trabajadores activos en la planilla.', 422);
+        }
+
+        $conflictoJornadas = $this->validarJornadasTrabajadores(
+            $datos['detalles'],
+            $inicio,
+            $fin,
+            $planillaIgnoradaId,
+        );
+        if ($conflictoJornadas) {
+            return $conflictoJornadas;
         }
 
         $total = 0;
@@ -1355,6 +1689,98 @@ class DatosConstruccionController extends Controller
             'total' => $total,
             'detalles' => $detalles,
         ];
+    }
+
+    private function validarJornadasTrabajadores(
+        array $detalles,
+        Carbon $inicio,
+        Carbon $fin,
+        ?int $planillaIgnoradaId,
+    ): ?JsonResponse {
+        foreach ($detalles as $detalle) {
+            $diasSolicitados = (float) $detalle['diasTrabajados'];
+            if ($diasSolicitados <= 0) {
+                continue;
+            }
+
+            $jornadasExistentes = DB::table('planilla_detalles')
+                ->join('planillas', 'planillas.id', '=', 'planilla_detalles.planilla_id')
+                ->where('planilla_detalles.trabajador_id', $detalle['trabajadorId'])
+                ->whereDate('planillas.fecha_inicio', '<=', $fin->toDateString())
+                ->whereDate('planillas.fecha_fin', '>=', $inicio->toDateString())
+                ->when(
+                    $planillaIgnoradaId,
+                    fn ($consulta) => $consulta->where('planillas.id', '<>', $planillaIgnoradaId),
+                )
+                ->get([
+                    'planillas.fecha_inicio',
+                    'planillas.fecha_fin',
+                    'planilla_detalles.dias_trabajados',
+                ]);
+
+            if ($jornadasExistentes->isEmpty()) {
+                continue;
+            }
+
+            $inicioConjunto = $jornadasExistentes
+                ->map(fn ($jornada) => Carbon::parse($jornada->fecha_inicio)->startOfDay())
+                ->push($inicio)
+                ->sortBy(fn (Carbon $fecha) => $fecha->getTimestamp())
+                ->first();
+            $finConjunto = $jornadasExistentes
+                ->map(fn ($jornada) => Carbon::parse($jornada->fecha_fin)->startOfDay())
+                ->push($fin)
+                ->sortByDesc(fn (Carbon $fecha) => $fecha->getTimestamp())
+                ->first();
+            $diasDisponibles = $inicioConjunto->diffInDays($finConjunto) + 1;
+            $diasYaAsignados = (float) $jornadasExistentes->sum('dias_trabajados');
+            $diasTotales = $diasYaAsignados + $diasSolicitados;
+
+            if ($diasTotales <= $diasDisponibles) {
+                continue;
+            }
+
+            $trabajador = DB::table('trabajadores')
+                ->where('id', $detalle['trabajadorId'])
+                ->first(['nombres', 'apellidos']);
+            $nombre = $trabajador
+                ? trim($trabajador->nombres.' '.$trabajador->apellidos)
+                : 'El trabajador seleccionado';
+
+            return $this->error(
+                "{$nombre} ya tiene {$diasYaAsignados} dias asignados en otras obras dentro de un periodo coincidente. "
+                ."Solo dispone de {$diasDisponibles} dias entre "
+                .$inicioConjunto->format('d/m/Y').' y '.$finConjunto->format('d/m/Y').'.',
+                422,
+            );
+        }
+
+        return null;
+    }
+
+    private function validarDatosIngreso(Request $request): array
+    {
+        $datos = $request->validate([
+            'obraId' => ['required', 'integer', 'exists:obras,id'],
+            'clienteId' => ['required', 'integer', 'exists:clientes,id'],
+            'tipoIngresoId' => ['required', 'integer', 'exists:tipos_ingreso,id'],
+            'monto' => ['required', 'numeric', 'min:0'],
+            'fecha' => ['required', 'date'],
+            'estado' => ['required', Rule::in(['pendiente', 'pagado'])],
+        ]);
+
+        $clienteAsociado = DB::table('obra_cliente')
+            ->where('obra_id', $datos['obraId'])
+            ->where('cliente_id', $datos['clienteId'])
+            ->exists();
+
+        if (! $clienteAsociado) {
+            throw ValidationException::withMessages([
+                'clienteId' => ['El cliente seleccionado no esta asociado a la obra.'],
+            ]);
+        }
+
+        return $datos;
     }
 
     private function totalesFinancierosObras(): array

@@ -18,6 +18,8 @@ Route::prefix('v1')->controller(DatosConstruccionController::class)->group(funct
         Route::get('/obras', 'obras');
         Route::post('/obras', 'crearObra');
         Route::put('/obras/{id}', 'actualizarObra');
+        Route::put('/obras/{id}/clientes', 'actualizarClientesObra');
+        Route::put('/obras/{id}/trabajadores', 'actualizarTrabajadoresObra');
         Route::patch('/obras/{id}/estado', 'actualizarEstadoObra');
         Route::delete('/obras/{id}', 'eliminarObra');
         Route::get('/trabajadores', 'trabajadores');

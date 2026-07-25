@@ -16,6 +16,8 @@ export const routes: Routes = [
   { path: 'mantenedor/trabajadores', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'trabajadores' } },
   { path: 'mantenedor/cargos', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'cargos' } },
   { path: 'mantenedor/clientes', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'clientes' } },
+  { path: 'mantenedor/obras-clientes', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'obras-clientes' } },
+  { path: 'mantenedor/obras-trabajadores', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'obras-trabajadores' } },
   { path: 'mantenedor/categorias-gasto', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'categorias-gasto' } },
   { path: 'mantenedor/tipos-ingreso', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'tipos-ingreso' } },
   { path: 'planillas', loadComponent: panel, canActivate: [requiereSesionGuard], data: { vista: 'planillas' } },

@@ -139,10 +139,11 @@ class DatabaseSeeder extends Seeder
             ];
 
             foreach ($obras as $obra) {
+                $clienteId = DB::table('clientes')->where('razon_social', $obra['cliente'])->value('id');
                 DB::table('obras')->insertOrIgnore([
                     'codigo' => $obra['codigo'],
                     'nombre' => $obra['nombre'],
-                    'cliente_id' => DB::table('clientes')->where('razon_social', $obra['cliente'])->value('id'),
+                    'cliente_principal_id' => $clienteId,
                     'responsable_id' => DB::table('usuarios')->where('email', $obra['responsable'])->value('id'),
                     'ubicacion' => $obra['ubicacion'],
                     'presupuesto_aprobado' => $obra['presupuesto_aprobado'],
@@ -153,6 +154,13 @@ class DatabaseSeeder extends Seeder
                     'fecha_inicio' => $obra['fecha_inicio'],
                     'fecha_fin_estimada' => $obra['fecha_fin_estimada'],
                     'imagen_portada' => $obra['imagen_portada'],
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+                DB::table('obra_cliente')->insertOrIgnore([
+                    'obra_id' => DB::table('obras')->where('codigo', $obra['codigo'])->value('id'),
+                    'cliente_id' => $clienteId,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
@@ -182,7 +190,12 @@ class DatabaseSeeder extends Seeder
 
             foreach ($trabajadores as $trabajador) {
                 DB::table('trabajadores')->insertOrIgnore([
-                    ...$trabajador,
+                    'nombres' => $trabajador['nombres'],
+                    'apellidos' => $trabajador['apellidos'],
+                    'dni' => $trabajador['dni'],
+                    'cargo_id' => DB::table('cargos')->where('codigo', $trabajador['cargo'])->value('id'),
+                    'sueldo' => $trabajador['sueldo'],
+                    'estado' => $trabajador['estado'],
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
@@ -214,9 +227,19 @@ class DatabaseSeeder extends Seeder
                 ['78901234', 'OBR-2024-002', '2024-11-22', null, null, 'falta', 0, 0, 'Permiso medico pendiente de sustento.'],
                 ['89012345', 'OBR-2024-003', '2024-11-22', null, null, 'falta', 0, 0, 'No registro ingreso.'],
             ] as [$dni, $obraCodigo, $fecha, $entrada, $salida, $estado, $normales, $extras, $observacion]) {
+                $trabajadorId = DB::table('trabajadores')->where('dni', $dni)->value('id');
+                $obraId = DB::table('obras')->where('codigo', $obraCodigo)->value('id');
+
+                DB::table('obra_trabajador')->insertOrIgnore([
+                    'obra_id' => $obraId,
+                    'trabajador_id' => $trabajadorId,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
                 DB::table('asistencias')->insert([
-                    'trabajador_id' => DB::table('trabajadores')->where('dni', $dni)->value('id'),
-                    'obra_id' => DB::table('obras')->where('codigo', $obraCodigo)->value('id'),
+                    'trabajador_id' => $trabajadorId,
+                    'obra_id' => $obraId,
                     'fecha' => $fecha,
                     'hora_entrada' => $entrada,
                     'hora_salida' => $salida,
@@ -350,7 +373,7 @@ class DatabaseSeeder extends Seeder
     ): void {
         DB::table('gastos')->insert([
             'obra_id' => DB::table('obras')->where('codigo', $obraCodigo)->value('id'),
-            'categoria' => $categoria,
+            'categoria_gasto_id' => DB::table('categorias_gasto')->where('nombre', $categoria)->value('id'),
             'descripcion' => $descripcion,
             'monto' => $monto,
             'fecha' => $fecha,
@@ -369,10 +392,19 @@ class DatabaseSeeder extends Seeder
         string $estado,
         mixed $now,
     ): void {
+        $obraId = DB::table('obras')->where('codigo', $obraCodigo)->value('id');
+        $clienteId = DB::table('clientes')->where('razon_social', $cliente)->value('id');
+        DB::table('obra_cliente')->insertOrIgnore([
+            'obra_id' => $obraId,
+            'cliente_id' => $clienteId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
         DB::table('ingresos')->insert([
-            'obra_id' => DB::table('obras')->where('codigo', $obraCodigo)->value('id'),
-            'cliente' => $cliente,
-            'tipo' => $tipo,
+            'obra_id' => $obraId,
+            'cliente_id' => $clienteId,
+            'tipo_ingreso_id' => DB::table('tipos_ingreso')->where('nombre', $tipo)->value('id'),
             'monto' => $monto,
             'fecha' => $fecha,
             'estado' => $estado,

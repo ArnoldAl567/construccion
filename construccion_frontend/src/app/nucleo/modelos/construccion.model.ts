@@ -1,9 +1,28 @@
 export type EstadoObra = 'en_ejecucion' | 'finalizada';
 
+export interface ClienteObra {
+  id: number;
+  nombre: string;
+  estado: Cliente['estado'];
+  esPrincipal: boolean;
+}
+
+export interface TrabajadorObra {
+  id: number;
+  nombre: string;
+  cargo: string;
+  estado: Trabajador['estado'];
+}
+
 export interface Obra {
   id: number;
   codigo: string;
   nombre: string;
+  clientePrincipalId: number | null;
+  clienteIds: number[];
+  clientes: ClienteObra[];
+  trabajadorIds: number[];
+  trabajadores: TrabajadorObra[];
   cliente: string;
   responsable: string;
   ubicacion: string;
@@ -20,7 +39,7 @@ export interface Obra {
 export interface DatosObra {
   codigo: string;
   nombre: string;
-  cliente: string;
+  clientePrincipalId: number | null;
   ubicacion: string;
   presupuesto: number;
   avance: number;
@@ -29,15 +48,36 @@ export interface DatosObra {
   fechaFin: string;
 }
 
+export interface DatosClientesObra {
+  clienteIds: number[];
+  clientePrincipalId: number | null;
+}
+
+export interface DatosTrabajadoresObra {
+  trabajadorIds: number[];
+}
+
 export interface Trabajador {
   id: number;
   nombres: string;
   apellidos: string;
   dni: string;
+  cargoId: number;
   cargo: string;
+  cargoNombre?: string;
   sueldo: number;
   estado: 'activo' | 'inactivo';
   aparicionesPlanillas?: number;
+  registrosAsistencia?: number;
+  tieneHistorial?: boolean;
+}
+
+export interface DatosTrabajador {
+  nombres: string;
+  apellidos: string;
+  dni: string;
+  cargoId: number;
+  estado: Trabajador['estado'];
 }
 
 export interface Cargo {
@@ -84,6 +124,7 @@ export interface Material {
 export interface Gasto {
   id: number;
   obraId: number;
+  categoriaGastoId: number;
   categoria: string;
   descripcion: string;
   monto: number;
@@ -91,14 +132,34 @@ export interface Gasto {
   estado: 'pendiente' | 'pagado';
 }
 
+export interface DatosGasto {
+  obraId: number;
+  categoriaGastoId: number;
+  descripcion: string;
+  monto: number;
+  fecha: string;
+  estado: Gasto['estado'];
+}
+
 export interface Ingreso {
   id: number;
   obraId: number;
+  clienteId: number;
   cliente: string;
+  tipoIngresoId: number;
   tipo: string;
   monto: number;
   fecha: string;
   estado: 'pendiente' | 'pagado';
+}
+
+export interface DatosIngreso {
+  obraId: number;
+  clienteId: number;
+  tipoIngresoId: number;
+  monto: number;
+  fecha: string;
+  estado: Ingreso['estado'];
 }
 
 export interface Maquinaria {

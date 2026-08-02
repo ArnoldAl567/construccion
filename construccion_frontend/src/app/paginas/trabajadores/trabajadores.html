@@ -1,0 +1,58 @@
+<section class="filter-bar">
+  <input [value]="busqueda()" (input)="actualizarBusqueda($any($event.target).value)" placeholder="Buscar trabajador..." />
+  <select [value]="orden()" (change)="actualizarOrden($any($event.target).value)" aria-label="Ordenar trabajadores">
+    <option value="apariciones">Mas apariciones</option>
+    <option value="nombres">Nombres</option>
+    <option value="apellidos">Apellidos</option>
+  </select>
+  <select [value]="filtroCargo()" (change)="actualizarCargo($any($event.target).value)">
+    <option value="todos">Todos los cargos</option>
+    @for (cargo of cargos(); track cargo.codigo) {<option [value]="cargo.codigo">{{ cargo.nombre }}</option>}
+  </select>
+  <select [value]="filtroEstado()" (change)="actualizarEstado($any($event.target).value)">
+    <option value="todos">Todos los estados</option>
+    <option value="activo">Activo</option>
+    <option value="inactivo">Inactivo</option>
+  </select>
+</section>
+
+<article class="panel table-panel">
+  <table>
+    <thead><tr><th>Nombres</th><th>Apellidos</th><th>DNI</th><th>Cargo</th><th>Sueldo</th><th>Estado</th><th>Acciones</th></tr></thead>
+    <tbody>
+      @for (trabajador of trabajadores(); track trabajador.id) {
+        <tr>
+          <td><strong>{{ trabajador.nombres }}</strong></td>
+          <td>{{ trabajador.apellidos }}</td>
+          <td>{{ trabajador.dni }}</td>
+          <td>{{ etiquetaCargo(trabajador.cargo) }}</td>
+          <td class="money">{{ formatoMoneda(trabajador.sueldo) }}</td>
+          <td>
+            <button type="button" class="state-toggle" [class.active]="trabajador.estado === 'activo'" [class.inactive]="trabajador.estado === 'inactivo'" [attr.aria-pressed]="trabajador.estado === 'activo'" (click)="cambiarEstado.emit(trabajador)">
+              <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
+              <span>{{ etiquetaEstado(trabajador.estado) }}</span>
+            </button>
+          </td>
+          <td class="actions icon-actions">
+            <button type="button" aria-label="Editar trabajador" (click)="editar.emit(trabajador)" [innerHTML]="iconoSvg('edit')"></button>
+            <button type="button" aria-label="Eliminar trabajador" (click)="eliminar.emit(trabajador)" [innerHTML]="iconoSvg('trash')"></button>
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="7" class="empty-row">No hay trabajadores que coincidan con los filtros.</td></tr>
+      }
+    </tbody>
+  </table>
+  <footer class="table-footer">
+    <span>Mostrando {{ inicioRango() }}-{{ finRango() }} de {{ trabajadoresFiltrados().length }} trabajadores</span>
+    @if (totalPaginas() > 1) {
+      <nav class="table-pagination" aria-label="Paginacion de trabajadores">
+        <button type="button" aria-label="Pagina anterior" [disabled]="paginaActual() === 1" (click)="irPagina(paginaActual() - 1)">&lt;</button>
+        @for (numero of paginas(); track numero) {
+          <button type="button" [class.active]="paginaActual() === numero" [attr.aria-current]="paginaActual() === numero ? 'page' : null" (click)="irPagina(numero)">{{ numero }}</button>
+        }
+        <button type="button" aria-label="Pagina siguiente" [disabled]="paginaActual() === totalPaginas()" (click)="irPagina(paginaActual() + 1)">&gt;</button>
+      </nav>
+    }
+  </footer>
+</article>

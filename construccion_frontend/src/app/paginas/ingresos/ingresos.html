@@ -1,0 +1,41 @@
+<section class="page-heading">
+  <div><h1>Ingresos</h1><p>Pagos y valorizaciones de clientes</p></div>
+  <button class="primary-button" type="button" (click)="crear.emit()">+ Registrar ingreso</button>
+</section>
+<section class="module-stat-grid four">
+  <article><strong>{{ formatoMoneda(resumen().contratado) }}</strong><span>Total contratado</span></article>
+  <article><strong class="green-text">{{ formatoMoneda(resumen().recibidos) }}</strong><span>Pagados</span></article>
+  <article><strong class="orange-text">{{ formatoMoneda(resumen().porCobrar) }}</strong><span>Pendientes</span></article>
+  <article><strong>{{ resumen().registros }}</strong><span>Registros</span></article>
+</section>
+<article class="panel collection-progress">
+  <header><div><h2>Cobro total acumulado</h2><small>{{ resumen().porcentaje }}% pagado</small></div><div><strong>{{ formatoMoneda(resumen().recibidos) }}</strong><small>Meta: {{ formatoMoneda(resumen().contratado) }}</small></div></header>
+  <div class="wide-progress"><span [style.width.%]="resumen().porcentaje"></span></div>
+</article>
+<div class="filter-bar financial-filters">
+  <input [value]="busqueda()" (input)="busqueda.set($any($event.target).value)" placeholder="Buscar ingreso..." />
+  <select [value]="obraSeleccionadaId() ?? ''" (change)="cambiarObra($any($event.target).value)" aria-label="Seleccionar obra">
+    <option value="">Todas las obras</option>
+    @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
+  </select>
+  <select [value]="estado()" (change)="estado.set($any($event.target).value)" aria-label="Filtrar por estado">
+    <option value="todos">Todos los estados</option><option value="pendiente">Pendiente</option><option value="pagado">Pagado</option>
+  </select>
+</div>
+<article class="panel table-panel module-screen-panel">
+  <header><h2>Historial de ingresos{{ obraSeleccionada() ? ' - ' + obraSeleccionada()!.nombre : ' - Todas las obras' }}</h2></header>
+  <table><thead><tr><th>Obra</th><th>Cliente</th><th>Tipo</th><th>Monto</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+    @for (ingreso of ingresos(); track ingreso.id) {
+      <tr>
+        <td>{{ datos.nombreObra(ingreso.obraId) }}</td><td>{{ ingreso.cliente }}</td><td>{{ ingreso.tipo }}</td><td class="money">{{ formatoMoneda(ingreso.monto) }}</td><td>{{ ingreso.fecha }}</td>
+        <td><button type="button" class="state-toggle" [class.active]="ingreso.estado === 'pagado'" [class.inactive]="ingreso.estado === 'pendiente'" [attr.aria-pressed]="ingreso.estado === 'pagado'" [disabled]="ingreso.estado === 'pagado'" [title]="ingreso.estado === 'pagado' ? 'El ingreso pagado esta protegido' : 'Marcar ingreso como pagado'" (click)="cambiarEstado.emit(ingreso)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ ingreso.estado === 'pagado' ? 'Pagado' : 'Pendiente' }}</span></button></td>
+        <td class="actions icon-actions">
+          <button type="button" [title]="ingreso.estado === 'pagado' ? 'El ingreso pagado no puede editarse' : 'Editar ingreso'" aria-label="Editar ingreso" (click)="editar.emit(ingreso)" [innerHTML]="iconoSvg('edit')"></button>
+          <button type="button" [title]="ingreso.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar ingreso'" aria-label="Eliminar ingreso" (click)="eliminar.emit(ingreso)" [innerHTML]="iconoSvg('trash')"></button>
+        </td>
+      </tr>
+    } @empty {
+      <tr><td colspan="7" class="empty-row">No hay ingresos registrados para la seleccion y los filtros aplicados.</td></tr>
+    }
+  </tbody></table>
+</article>

@@ -1,0 +1,48 @@
+<section class="page-heading">
+  <div><h1>Gastos</h1><p>Control de egresos por obra</p></div>
+  <button class="primary-button" type="button" (click)="crear.emit()">+ Registrar gasto</button>
+</section>
+<section class="module-stat-grid six compact-stats">
+  <article><strong>{{ formatoMoneda(resumen().total) }}</strong><span>{{ obraSeleccionada() ? 'Total de la obra' : 'Total general' }}</span></article>
+  <article><strong>{{ resumen().registros }}</strong><span>Gastos registrados</span></article>
+  <article><strong class="orange-text">{{ formatoMoneda(resumen().pendientes) }}</strong><span>Pendientes</span></article>
+  <article><strong class="green-text">{{ formatoMoneda(resumen().pagados) }}</strong><span>Pagados</span></article>
+  <article><strong class="orange-text">{{ resumen().cantidadPendientes }}</strong><span>Cantidad pendientes</span></article>
+  <article><strong class="green-text">{{ resumen().cantidadPagados }}</strong><span>Cantidad pagados</span></article>
+</section>
+<div class="filter-bar financial-filters">
+  <input [value]="busqueda()" (input)="busqueda.set($any($event.target).value)" placeholder="Buscar gasto..." />
+  <select [value]="obraSeleccionadaId() ?? ''" (change)="cambiarObra($any($event.target).value)" aria-label="Seleccionar obra">
+    <option value="">Todas las obras</option>
+    @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
+  </select>
+  <select [value]="categoria()" (change)="categoria.set($any($event.target).value)" aria-label="Filtrar por categoria">
+    <option value="todas">Todas las categorias</option>
+    @for (item of categorias(); track item.id) {<option [value]="item.nombre">{{ item.nombre }}</option>}
+  </select>
+  <select [value]="estado()" (change)="estado.set($any($event.target).value)" aria-label="Filtrar por estado">
+    <option value="todos">Todos los estados</option><option value="pendiente">Pendiente</option><option value="pagado">Pagado</option>
+  </select>
+  <input type="date" [value]="fechaInicio()" (change)="fechaInicio.set($any($event.target).value)" aria-label="Fecha inicial" />
+  <input type="date" [value]="fechaFin()" (change)="fechaFin.set($any($event.target).value)" aria-label="Fecha final" />
+</div>
+<article class="panel table-panel module-screen-panel no-top-gap">
+  <table><thead><tr><th>Descripcion</th><th>Obra</th><th>Categoria</th><th>Monto</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+    @for (gasto of gastos(); track gasto.id) {
+      <tr>
+        <td>{{ gasto.descripcion }}</td><td>{{ datos.nombreObra(gasto.obraId) }}</td><td><span class="category-chip">{{ gasto.categoria }}</span></td><td class="money">{{ formatoMoneda(gasto.monto) }}</td><td>{{ gasto.fecha }}</td>
+        <td>
+          <button type="button" class="state-toggle" [class.active]="gasto.estado === 'pagado'" [class.inactive]="gasto.estado === 'pendiente'" [attr.aria-pressed]="gasto.estado === 'pagado'" [disabled]="gasto.estado === 'pagado'" [title]="gasto.estado === 'pagado' ? 'El gasto pagado esta protegido' : 'Marcar gasto como pagado'" (click)="cambiarEstado.emit(gasto)">
+            <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ gasto.estado === 'pagado' ? 'Pagado' : 'Pendiente' }}</span>
+          </button>
+        </td>
+        <td class="actions icon-actions">
+          <button type="button" [title]="gasto.estado === 'pagado' ? 'El gasto pagado no puede editarse' : 'Editar gasto'" aria-label="Editar gasto" (click)="editar.emit(gasto)" [innerHTML]="iconoSvg('edit')"></button>
+          <button type="button" [title]="gasto.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar gasto'" aria-label="Eliminar gasto" (click)="eliminar.emit(gasto)" [innerHTML]="iconoSvg('trash')"></button>
+        </td>
+      </tr>
+    } @empty {
+      <tr><td colspan="7" class="empty-row">No hay gastos registrados para la seleccion y los filtros aplicados.</td></tr>
+    }
+  </tbody></table>
+</article>

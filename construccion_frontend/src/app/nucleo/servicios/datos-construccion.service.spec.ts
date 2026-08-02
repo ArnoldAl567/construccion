@@ -90,6 +90,22 @@ describe('DatosConstruccionService', () => {
     expect(servicio.cargando()).toBeFalse();
   });
 
+  it('carga unicamente los recursos necesarios para la pantalla actual', () => {
+    servicio.cargarVista('trabajadores');
+
+    const solicitudes = http.match((solicitud) => solicitud.method === 'GET');
+    expect(solicitudes.length).toBe(2);
+    expect(solicitudes.some((solicitud) => solicitud.request.url.endsWith('/trabajadores'))).toBeTrue();
+    expect(solicitudes.some((solicitud) => solicitud.request.url.endsWith('/cargos'))).toBeTrue();
+
+    solicitudes.forEach((solicitud) => solicitud.flush({
+      exito: true,
+      mensaje: 'Consulta correcta.',
+      datos: [],
+      errores: null,
+    }));
+  });
+
   it('espera la respuesta real en todas las operaciones principales de crear y editar', () => {
     const obra: DatosObra = {
       codigo: 'OBR-001',
@@ -197,7 +213,7 @@ describe('DatosConstruccionService', () => {
     fallaObras?: boolean;
   }): void {
     const solicitudes = http.match((solicitud) => solicitud.method === 'GET');
-    expect(solicitudes.length).toBe(15);
+    expect(solicitudes.length).toBe(8);
 
     solicitudes.forEach((solicitud) => {
       if (solicitud.request.url.endsWith('/obras') && opciones.fallaObras) {
@@ -220,7 +236,6 @@ describe('DatosConstruccionService', () => {
           ganancia: 0,
           margen: 0,
           trabajadoresActivos: 0,
-          stockBajo: 0,
           avance: 0,
         };
       } else if (solicitud.request.url.endsWith('/obras')) {

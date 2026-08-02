@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { ReporteExportData } from '../modelos/reporte-export.model';
 
 export interface PlanillaPdfObra {
   codigo: string;
@@ -80,6 +81,101 @@ export class PlanillasPdfService {
     const enlace = document.createElement('a');
     enlace.href = url;
     enlace.download = `planilla-${this.nombreArchivo(obra.nombre)}-semana-${semana.numero}.pdf`;
+    enlace.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
+
+  descargarReporte(datos: ReporteExportData): void {
+    const documento = new PdfDocument();
+    const dibujarCabecera = () => {
+      documento.rect(0, documento.alto - 82, documento.ancho, 82, COLOR.navy);
+      documento.rect(34, documento.alto - 60, 34, 34, COLOR.orange);
+      documento.texto('GA', 43, documento.alto - 48, 12, true, COLOR.white);
+      documento.texto('Grupo Alvarez', 78, documento.alto - 38, 11, true, COLOR.white);
+      documento.texto(datos.titulo, 78, documento.alto - 60, 20, true, COLOR.white);
+      documento.texto(this.recortar(datos.alcance, 58), 78, documento.alto - 76, 9, false, [195, 213, 238]);
+      documento.texto(`Generado: ${datos.generado}`, documento.ancho - 34, documento.alto - 40, 8, false, [195, 213, 238], 'right');
+      documento.y = documento.alto - 106;
+    };
+    const asegurarEspacio = (alto: number) => {
+      if (documento.y - alto >= 54) {
+        return;
+      }
+      documento.agregarPagina();
+      dibujarCabecera();
+    };
+
+    dibujarCabecera();
+    documento.texto(
+      `Periodo: ${datos.fechaInicio || 'inicio'} a ${datos.fechaFin || 'actualidad'}`,
+      34,
+      documento.y,
+      9,
+      false,
+      COLOR.muted,
+    );
+    documento.y -= 18;
+
+    const anchoResumen = 254;
+    datos.resumen.forEach((item, indice) => {
+      if (indice > 0 && indice % 2 === 0) {
+        documento.y -= 58;
+      }
+      const x = indice % 2 === 0 ? 34 : 307;
+      this.dibujarTarjetaResumen(documento, x, documento.y, anchoResumen, item.etiqueta, item.valor, indice === 3 ? COLOR.green : COLOR.blue);
+    });
+    documento.y -= datos.resumen.length > 2 ? 76 : 62;
+
+    datos.tablas.forEach((tabla) => {
+      asegurarEspacio(72);
+      documento.texto(tabla.titulo, 34, documento.y, 12, true, COLOR.navy);
+      documento.y -= 12;
+
+      const columnas = Math.max(1, tabla.encabezados.length);
+      const anchoColumna = 527 / columnas;
+      documento.rect(34, documento.y - 24, 527, 24, COLOR.navySoft);
+      tabla.encabezados.forEach((encabezado, indice) => {
+        documento.texto(
+          this.recortar(encabezado, columnas > 6 ? 13 : 18),
+          38 + indice * anchoColumna,
+          documento.y - 16,
+          columnas > 6 ? 6 : 7,
+          true,
+          COLOR.white,
+        );
+      });
+      documento.y -= 24;
+
+      if (!tabla.filas.length) {
+        documento.rect(34, documento.y - 26, 527, 26, COLOR.row, COLOR.border);
+        documento.texto('Sin registros para los filtros seleccionados.', 42, documento.y - 17, 8, false, COLOR.muted);
+        documento.y -= 38;
+        return;
+      }
+
+      tabla.filas.forEach((fila, filaIndice) => {
+        asegurarEspacio(32);
+        documento.rect(34, documento.y - 26, 527, 26, filaIndice % 2 === 0 ? COLOR.row : COLOR.white, COLOR.border);
+        fila.slice(0, columnas).forEach((celda, indice) => {
+          documento.texto(
+            this.recortar(String(celda ?? ''), columnas > 6 ? 14 : 21),
+            38 + indice * anchoColumna,
+            documento.y - 17,
+            columnas > 6 ? 6 : 7,
+            false,
+            COLOR.navy,
+          );
+        });
+        documento.y -= 26;
+      });
+      documento.y -= 18;
+    });
+
+    documento.agregarPies(`Reporte - ${datos.alcance}`);
+    const url = URL.createObjectURL(documento.crearBlob());
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = `reporte-${this.nombreArchivo(datos.alcance)}.pdf`;
     enlace.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1200);
   }

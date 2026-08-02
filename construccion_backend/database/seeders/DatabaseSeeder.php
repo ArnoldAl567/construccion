@@ -13,12 +13,11 @@ class DatabaseSeeder extends Seeder
         $now = now();
 
         DB::transaction(function () use ($now): void {
-            DB::statement('TRUNCATE TABLE series_ingresos_gastos, alertas_sistema, maquinarias, ingresos, gastos, tipos_ingreso, categorias_gasto, materiales, planillas, asistencias, trabajadores, cargos, obras, clientes, rol_usuario, usuarios, permiso_rol, permisos, roles RESTART IDENTITY CASCADE');
+            DB::statement('TRUNCATE TABLE series_ingresos_gastos, alertas_sistema, ingresos, gastos, tipos_ingreso, categorias_gasto, planillas, trabajadores, cargos, obras, clientes, rol_usuario, usuarios, permiso_rol, permisos, roles RESTART IDENTITY CASCADE');
 
             $roles = [
                 ['nombre' => 'Administrador', 'descripcion' => 'Control total del sistema y configuracion general.'],
                 ['nombre' => 'Ingeniero residente', 'descripcion' => 'Gestion operativa de obras asignadas.'],
-                ['nombre' => 'Jefe de almacen', 'descripcion' => 'Control de materiales, entradas y salidas.'],
                 ['nombre' => 'Contabilidad', 'descripcion' => 'Gestion de ingresos, gastos y planillas.'],
             ];
 
@@ -31,7 +30,6 @@ class DatabaseSeeder extends Seeder
                 ['codigo' => 'obras.gestionar', 'descripcion' => 'Crear y actualizar obras.'],
                 ['codigo' => 'trabajadores.gestionar', 'descripcion' => 'Administrar trabajadores y asignaciones.'],
                 ['codigo' => 'finanzas.gestionar', 'descripcion' => 'Administrar ingresos, gastos y presupuestos.'],
-                ['codigo' => 'almacen.gestionar', 'descripcion' => 'Administrar materiales y almacenes.'],
                 ['codigo' => 'reportes.ver', 'descripcion' => 'Consultar reportes gerenciales.'],
             ];
 
@@ -50,7 +48,7 @@ class DatabaseSeeder extends Seeder
                     'foto_url' => 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=80&h=80&fit=crop&auto=format',
                     'activo' => true,
                 ],
-                
+
                 [
                     'nombre' => 'Rodrigo Alvarez',
                     'usuario' => '40645091',
@@ -220,33 +218,19 @@ class DatabaseSeeder extends Seeder
             }
 
             foreach ([
-                ['45678901', 'OBR-2024-001', '2024-11-22', '07:30', '17:00', 'presente', 8, 0, null],
-                ['32145678', 'OBR-2024-001', '2024-11-22', '07:30', '17:00', 'presente', 8, 2, 'Apoyo en vaciado de losa.'],
-                ['56789012', 'OBR-2024-002', '2024-11-22', '07:35', '17:00', 'presente', 8, 0, null],
-                ['67890123', 'OBR-2024-001', '2024-11-22', '07:30', '17:00', 'presente', 8, 2, 'Horas extras autorizadas.'],
-                ['78901234', 'OBR-2024-002', '2024-11-22', null, null, 'falta', 0, 0, 'Permiso medico pendiente de sustento.'],
-                ['89012345', 'OBR-2024-003', '2024-11-22', null, null, 'falta', 0, 0, 'No registro ingreso.'],
-            ] as [$dni, $obraCodigo, $fecha, $entrada, $salida, $estado, $normales, $extras, $observacion]) {
+                ['45678901', 'OBR-2024-001'],
+                ['32145678', 'OBR-2024-001'],
+                ['56789012', 'OBR-2024-002'],
+                ['67890123', 'OBR-2024-001'],
+                ['78901234', 'OBR-2024-002'],
+                ['89012345', 'OBR-2024-003'],
+            ] as [$dni, $obraCodigo]) {
                 $trabajadorId = DB::table('trabajadores')->where('dni', $dni)->value('id');
                 $obraId = DB::table('obras')->where('codigo', $obraCodigo)->value('id');
 
                 DB::table('obra_trabajador')->insertOrIgnore([
                     'obra_id' => $obraId,
                     'trabajador_id' => $trabajadorId,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-
-                DB::table('asistencias')->insert([
-                    'trabajador_id' => $trabajadorId,
-                    'obra_id' => $obraId,
-                    'fecha' => $fecha,
-                    'hora_entrada' => $entrada,
-                    'hora_salida' => $salida,
-                    'estado' => $estado,
-                    'horas_normales' => $normales,
-                    'horas_extras' => $extras,
-                    'observacion' => $observacion,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
@@ -272,27 +256,6 @@ class DatabaseSeeder extends Seeder
                 ]);
             }
 
-            foreach ([
-                ['MAT-001', 'Cemento Portland Tipo I', 'Cemento', 'Bolsa 42.5 kg', 240, 100, 27.50, 'Obra Las Torres'],
-                ['MAT-002', 'Fierro corrugado 1/2"', 'Acero', 'Varilla 9 m', 85, 50, 42.00, 'Obra Las Torres'],
-                ['MAT-003', 'Arena gruesa lavada', 'Aridos', 'm3', 18, 20, 65.00, 'Almacen central'],
-                ['MAT-004', 'Ladrillo King Kong 18 huecos', 'Albanileria', 'Millar', 12, 5, 680.00, 'Obra Plaza Norte'],
-                ['MAT-005', 'Tuberia PVC SAP 4"', 'Instalaciones sanitarias', 'Unidad', 96, 40, 31.80, 'Obra Textil Andina'],
-            ] as [$codigo, $nombre, $categoria, $unidad, $stock, $stockMinimo, $precio, $almacen]) {
-                DB::table('materiales')->insertOrIgnore([
-                    'codigo' => $codigo,
-                    'nombre' => $nombre,
-                    'categoria' => $categoria,
-                    'unidad_medida' => $unidad,
-                    'stock_actual' => $stock,
-                    'stock_minimo' => $stockMinimo,
-                    'precio_promedio' => $precio,
-                    'almacen' => $almacen,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
-
             $this->insertarGasto('OBR-2024-001', 'Materiales', 'Compra de fierro corrugado 3/8 para columnas del nivel 9', 45000, '2024-11-20', 'pendiente', $now);
             $this->insertarGasto('OBR-2024-001', 'Mano de obra', 'Planilla semanal de cuadrilla estructural', 18500, '2024-11-18', 'pagado', $now);
             $this->insertarGasto('OBR-2024-002', 'Equipos', 'Alquiler de grua torre por quince dias', 22000, '2024-11-15', 'pagado', $now);
@@ -304,61 +267,6 @@ class DatabaseSeeder extends Seeder
             $this->insertarIngreso('OBR-2024-003', 'Mariana Ruiz Mendoza', 'Liquidacion final de contrato', 180000, '2024-10-25', 'pagado', $now);
             $this->insertarIngreso('OBR-2024-003', 'Patricia Salcedo', 'Adelanto de obra', 960000, '2024-08-01', 'pagado', $now);
 
-            foreach ([
-                ['MAQ-001', 'Excavadora CAT 320', 'Pesada', 'Propia', 'OBR-2024-002', 'Luis Garcia', 'en_uso', 1240, '2024-12-15'],
-                ['MAQ-002', 'Mezcladora de concreto 11 p3', 'Ligera', 'Propia', 'OBR-2024-001', 'Pedro Mamani', 'en_uso', 890, '2025-01-10'],
-                ['MAQ-003', 'Vibrador de concreto 2"', 'Herramienta', 'Propia', 'OBR-2024-001', 'Juan Carlos Flores', 'disponible', 560, '2025-02-20'],
-                ['MAQ-004', 'Rodillo compactador Bomag BW120', 'Pesada', 'Alquilada', 'OBR-2024-004', 'Raul Soto', 'mantenimiento', 310, '2024-12-05'],
-            ] as [$codigo, $nombre, $tipo, $propiedad, $obraCodigo, $responsable, $estado, $horas, $mantenimiento]) {
-                DB::table('maquinarias')->insertOrIgnore([
-                    'codigo' => $codigo,
-                    'nombre' => $nombre,
-                    'tipo' => $tipo,
-                    'propiedad' => $propiedad,
-                    'obra_id' => DB::table('obras')->where('codigo', $obraCodigo)->value('id'),
-                    'responsable' => $responsable,
-                    'estado' => $estado,
-                    'horas_uso' => $horas,
-                    'fecha_mantenimiento' => $mantenimiento,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
-
-            foreach ([
-                ['danger', 'Plaza Norte: gastos superan presupuesto en S/ 280,000 (10.4%).', 'hace 2h', true],
-                ['warning', 'Plaza Norte lleva 18 dias de retraso en cronograma.', 'hace 1d', true],
-                ['warning', 'Stock bajo: Arena gruesa, 18 m3 disponible (min. 20 m3).', 'hace 3h', true],
-                ['info', 'Planilla semana 2 pendiente de aprobacion - S/ 19,200.', 'hace 5h', false],
-                ['success', 'Pago recibido: Inmobiliaria Pacifico S.A. - S/ 420,000.', 'hace 1d', false],
-            ] as [$tipo, $texto, $tiempo, $nueva]) {
-                DB::table('alertas_sistema')->insert([
-                    'tipo' => $tipo,
-                    'texto' => $texto,
-                    'tiempo' => $tiempo,
-                    'nueva' => $nueva,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
-
-            foreach ([
-                ['Jun', 280000, 245000, 1],
-                ['Jul', 320000, 290000, 2],
-                ['Ago', 410000, 375000, 3],
-                ['Sep', 380000, 420000, 4],
-                ['Oct', 460000, 395000, 5],
-                ['Nov', 520000, 445000, 6],
-            ] as [$etiqueta, $ingresos, $gastos, $orden]) {
-                DB::table('series_ingresos_gastos')->insert([
-                    'etiqueta' => $etiqueta,
-                    'ingresos' => $ingresos,
-                    'gastos' => $gastos,
-                    'orden' => $orden,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
         });
     }
 

@@ -709,6 +709,24 @@ select:focus,
   object-fit: cover;
 }
 
+.user-initials {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dark-mode .user-initials {
+  background: #17345b;
+  color: #bfdbfe;
+}
+
 .sidebar-user img {
   width: 36px;
   height: 36px;
@@ -3988,9 +4006,7 @@ input.period-conflict {
   font-size: 12px;
 }
 
-.legend-materiales { background: #1e4d8c; }
 .legend-mano { background: #f59e0b; }
-.legend-maquinaria { background: #16a34a; }
 .legend-transporte { background: #ea580c; }
 .legend-otros { background: #94a3b8; }
 
@@ -5547,6 +5563,12 @@ app-panel {
   justify-content: flex-start;
 }
 
+.report-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.4fr) minmax(170px, 0.7fr) minmax(170px, 0.7fr) auto;
+  align-items: end;
+}
+
 .payroll-work-filter label,
 .report-work-filter label {
   display: grid;
@@ -5558,8 +5580,14 @@ app-panel {
 }
 
 .payroll-work-filter select,
-.report-work-filter select {
+.report-work-filter select,
+.report-work-filter input {
   width: 100%;
+}
+
+.report-clear-button {
+  min-height: 38px;
+  white-space: nowrap;
 }
 
 .empty-row {
@@ -6089,6 +6117,10 @@ app-panel {
   margin-bottom: 16px;
 }
 
+.report-alert-panel {
+  margin-bottom: 16px;
+}
+
 .report-table-panel header span {
   color: var(--ui-muted);
   font-size: 12px;
@@ -6146,6 +6178,20 @@ app-panel {
   .dashboard-secondary-row,
   .report-analytics-row {
     grid-template-columns: 1fr;
+  }
+
+  .report-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .report-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .report-clear-button {
+    width: 100%;
   }
 }
 

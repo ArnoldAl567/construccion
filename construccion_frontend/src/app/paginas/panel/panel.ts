@@ -7,9 +7,16 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import { Cargo, CategoriaGasto, Cliente, DatosClientesObra, DatosGasto, DatosIngreso, DatosObra, DatosTrabajador, DatosTrabajadoresObra, EstadoObra, Gasto, Ingreso, Obra, Planilla, PlanillaDetalle, TipoIngreso, Trabajador } from '../../nucleo/modelos/construccion.model';
 import { AutenticacionService } from '../../nucleo/servicios/autenticacion.service';
-import { DatosConstruccionService } from '../../nucleo/servicios/datos-construccion.service';
+import { DatosConstruccionService, VistaDatos } from '../../nucleo/servicios/datos-construccion.service';
 import { PlanillaPdfSemana, PlanillasPdfService } from '../../nucleo/servicios/planillas-pdf.service';
 import { TemaService } from '../../nucleo/servicios/tema.service';
+import { DashboardComponent } from '../dashboard/dashboard';
+import { GastosComponent } from '../gastos/gastos';
+import { IngresosComponent } from '../ingresos/ingresos';
+import { ObrasComponent } from '../obras/obras';
+import { PlanillasComponent } from '../planillas/planillas';
+import { ReportesComponent } from '../reportes/reportes';
+import { TrabajadoresComponent } from '../trabajadores/trabajadores';
 
 type Vista =
   | 'dashboard'
@@ -22,15 +29,9 @@ type Vista =
   | 'obras-trabajadores'
   | 'categorias-gasto'
   | 'tipos-ingreso'
-  | 'asistencia'
   | 'planillas'
-  | 'materiales'
-  | 'almacen'
   | 'gastos'
   | 'ingresos'
-  | 'maquinaria'
-  | 'documentos'
-  | 'rentabilidad'
   | 'reportes'
   | 'usuarios'
   | 'configuracion'
@@ -38,37 +39,8 @@ type Vista =
   | 'portal-cliente';
 
 type VistaMantenedor = 'trabajadores' | 'cargos' | 'clientes' | 'obras-clientes' | 'obras-trabajadores' | 'categorias-gasto' | 'tipos-ingreso';
-type ModalActivo = 'obra' | 'clientes-obra' | 'trabajadores-obra' | 'eliminar-obra' | 'confirmar-eliminar' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'planilla' | 'planilla-detalle' | 'gasto' | 'ingreso' | 'compra';
-type FormularioPrincipal = 'obra' | 'trabajador' | 'gasto' | 'ingreso';
-
-type TonoModulo = 'blue' | 'green' | 'orange' | 'red' | 'violet' | 'cyan' | 'mint' | 'purple';
-
-interface MetricaModulo {
-  icono: string;
-  tono: TonoModulo;
-  valor: string;
-  etiqueta: string;
-  detalle: string;
-}
-
-type FilaModulo = Record<string, string | number>;
-
-interface AlertaDashboard {
-  tipo: 'danger' | 'warning' | 'info' | 'success';
-  icono: string;
-  texto: string;
-  tiempo: string;
-}
-
-interface MetricaDashboard {
-  etiqueta: string;
-  valor: string;
-  detalle: string;
-  icono: string;
-  tono: TonoModulo;
-  tendencia?: string;
-  negativa?: boolean;
-}
+type ModalActivo = 'obra' | 'clientes-obra' | 'trabajadores-obra' | 'eliminar-obra' | 'confirmar-eliminar' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'planilla' | 'planilla-detalle' | 'gasto' | 'ingreso';
+type FormularioPrincipal = 'obra' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'gasto' | 'ingreso';
 
 interface ResumenEliminacionObra {
   planillasCantidad: number;
@@ -163,7 +135,7 @@ const ICONOS: Record<string, string> = {
 
 @Component({
   selector: 'app-panel',
-  imports: [CommonModule, ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule, DashboardComponent, ObrasComponent, TrabajadoresComponent, PlanillasComponent, GastosComponent, IngresosComponent, ReportesComponent],
   templateUrl: './panel.html',
 })
 export class PanelComponent {
@@ -201,14 +173,6 @@ export class PanelComponent {
   readonly errorAsignacionTrabajadores = signal('');
   readonly obraEliminandoId = signal<number | null>(null);
   readonly obraDetalleId = signal<number | null>(null);
-  readonly filtroEstadoObra = signal<'todos' | EstadoObra>('todos');
-  readonly ordenObras = signal<'nombre' | 'avance' | 'presupuesto'>('nombre');
-  readonly modoVistaObras = signal<'lista' | 'grid'>('lista');
-  readonly filtroCargoTrabajador = signal<'todos' | Trabajador['cargo']>('todos');
-  readonly filtroEstadoTrabajador = signal<'todos' | Trabajador['estado']>('todos');
-  readonly ordenTrabajadores = signal<'apariciones' | 'nombres' | 'apellidos'>('apariciones');
-  readonly paginaTrabajadores = signal(1);
-  readonly trabajadoresPorPagina = 10;
   readonly trabajadorEditandoId = signal<number | null>(null);
   readonly mantenedorTab = signal<VistaMantenedor>('trabajadores');
   readonly mantenedorMenuAbierto = signal(false);
@@ -233,16 +197,9 @@ export class PanelComponent {
   readonly gastoEditandoId = signal<number | null>(null);
   readonly obraIngresosSeleccionadaId = signal<number | null>(null);
   readonly ingresoEditandoId = signal<number | null>(null);
-  readonly obraReportesSeleccionadaId = signal<number | null>(null);
-  readonly filtroCategoriaGasto = signal('todas');
-  readonly filtroEstadoGasto = signal<'todos' | Gasto['estado']>('todos');
-  readonly filtroEstadoIngreso = signal<'todos' | Ingreso['estado']>('todos');
-  readonly fechaInicioGasto = signal('');
-  readonly fechaFinGasto = signal('');
   readonly limiteDiasPlanilla = 8;
   readonly diasBasePlanilla = 6;
 
-  readonly categoriasGasto = computed(() => this.datos.categoriasGasto().filter((categoria) => categoria.estado === 'activo'));
   readonly tiposIngreso = computed(() => this.datos.tiposIngreso().filter((tipo) => tipo.estado === 'activo'));
   readonly clientesActivos = computed(() => this.datos.clientes().filter((cliente) => cliente.estado === 'activo'));
   readonly cargosFormularioTrabajador = computed(() => this.datos.cargos());
@@ -266,162 +223,6 @@ export class PanelComponent {
     { vista: 'reportes', icono: 'doc', etiqueta: 'Reportes' },
     { vista: 'usuarios', icono: 'nodes', etiqueta: 'Usuarios y roles' },
     { vista: 'configuracion', icono: 'gear', etiqueta: 'Configuración' },
-  ];
-
-  readonly filtrosDashboard = ['Todas las obras', 'Los Pinos', 'Plaza Norte', 'Hospital S.F.'];
-
-  readonly cargosTrabajador = computed(() => this.datos.cargos().filter((cargo) => cargo.estado === 'activo'));
-
-  readonly estadosTrabajador: { valor: Trabajador['estado']; etiqueta: string }[] = [
-    { valor: 'activo', etiqueta: 'Activo' },
-    { valor: 'inactivo', etiqueta: 'Inactivo' },
-  ];
-
-  readonly alertasDashboard: AlertaDashboard[] = [
-    { tipo: 'danger', icono: 'x-circle', texto: 'Plaza Norte: gastos superan presupuesto en S/ 280,000 (10.4%)', tiempo: 'hace 2h' },
-    { tipo: 'warning', icono: 'alert-triangle', texto: 'Plaza Norte lleva 18 días de retraso en cronograma', tiempo: 'hace 1d' },
-    { tipo: 'warning', icono: 'clock', texto: 'Stock bajo: Arena gruesa — 18 m³ disponible (mín. 20 m³)', tiempo: 'hace 3h' },
-    { tipo: 'info', icono: 'info', texto: 'Planilla semana 2 pendiente de aprobación — S/ 19,200', tiempo: 'hace 5h' },
-    { tipo: 'info', icono: 'info', texto: 'Pago recibido: Inmobiliaria Pacífico S.A. — S/ 320,000', tiempo: 'hace 1d' },
-  ];
-
-  readonly metricasDashboard: MetricaDashboard[] = [
-    { etiqueta: 'Obras activas', valor: '4', detalle: '', icono: 'helmet', tono: 'blue', tendencia: '1 este mes' },
-    { etiqueta: 'Obras retrasadas', valor: '1', detalle: 'Plaza Norte', icono: 'alert-triangle', tono: 'red' },
-    { etiqueta: 'Presupuesto total', valor: 'S/ 14.5M', detalle: '5 obras', icono: 'calc', tono: 'violet' },
-    { etiqueta: 'Ingresos recibidos', valor: 'S/ 7.15M', detalle: '49% del total', icono: 'up', tono: 'green' },
-    { etiqueta: 'Gastos acumulados', valor: 'S/ 6.82M', detalle: '47% del total', icono: 'down', tono: 'orange' },
-    { etiqueta: 'Ganancia actual', valor: 'S/ 330K', detalle: 'Margen 4.6%', icono: 'chart', tono: 'mint' },
-    { etiqueta: 'Trabajadores activos', valor: '186', detalle: 'En 4 obras', icono: 'user', tono: 'purple' },
-    { etiqueta: 'Avance promedio', valor: '50.6%', detalle: 'Progreso general', icono: 'chart', tono: 'cyan' },
-  ];
-
-  readonly accesosRapidos: { vista: Vista; etiqueta: string; texto: string }[] = [
-    { vista: 'portal-trabajador', etiqueta: 'Portal trabajador', texto: 'Perfil y pagos.' },
-    { vista: 'portal-cliente', etiqueta: 'Portal cliente', texto: 'Avances y pagos.' },
-  ];
-
-  readonly alertasDashboardActuales = computed<AlertaDashboard[]>(() => {
-    const alertasApi = this.datos.alertas().map((alerta) => ({
-      tipo: alerta.tipo,
-      icono: this.iconoAlerta(alerta.tipo),
-      texto: alerta.texto,
-      tiempo: alerta.tiempo,
-    }));
-
-    if (alertasApi.length) {
-      return alertasApi.slice(0, 5);
-    }
-
-    const ingresosPendientes = this.datos.ingresos().filter((ingreso) => ingreso.estado === 'pendiente');
-    const gastosPendientes = this.datos.gastos().filter((gasto) => gasto.estado === 'pendiente');
-    const planillasPendientes = this.datos.planillas().filter((planilla) => !this.estadoPlanillaPagada(planilla));
-    const obrasConPerdida = this.datos.obras().filter((obra) => this.gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto) < 0);
-    const alertas: AlertaDashboard[] = [];
-
-    obrasConPerdida.slice(0, 2).forEach((obra) => alertas.push({
-      tipo: 'danger',
-      icono: 'alert-triangle',
-      texto: `${obra.nombre}: gastos superan presupuesto e ingresos en ${this.formatoMoneda(Math.abs(this.gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto)))}`,
-      tiempo: 'actual',
-    }));
-    if (ingresosPendientes.length) {
-      alertas.push({
-        tipo: 'warning',
-        icono: 'clock',
-        texto: `${ingresosPendientes.length} ingresos pendientes por cobrar - ${this.formatoMoneda(ingresosPendientes.reduce((total, ingreso) => total + ingreso.monto, 0))}`,
-        tiempo: 'actual',
-      });
-    }
-    if (gastosPendientes.length) {
-      alertas.push({
-        tipo: 'warning',
-        icono: 'alert-triangle',
-        texto: `${gastosPendientes.length} gastos pendientes de pago - ${this.formatoMoneda(gastosPendientes.reduce((total, gasto) => total + gasto.monto, 0))}`,
-        tiempo: 'actual',
-      });
-    }
-    if (planillasPendientes.length) {
-      alertas.push({
-        tipo: 'info',
-        icono: 'info',
-        texto: `${planillasPendientes.length} planillas pendientes - ${this.formatoMoneda(planillasPendientes.reduce((total, planilla) => total + planilla.total, 0))}`,
-        tiempo: 'actual',
-      });
-    }
-
-    return alertas.length ? alertas.slice(0, 5) : [{ tipo: 'success', icono: 'check', texto: 'No hay alertas operativas pendientes.', tiempo: 'actual' }];
-  });
-
-  readonly metricasDashboardActuales = computed<MetricaDashboard[]>(() => {
-    const resumen = this.datos.resumen();
-    const obras = this.datos.obras();
-    const ingresosRegistrados = this.datos.ingresos().reduce((total, ingreso) => total + ingreso.monto, 0);
-    const gastosRegistrados = this.datos.gastos().reduce((total, gasto) => total + gasto.monto, 0);
-    const planillas = this.datos.planillas().reduce((total, planilla) => total + planilla.total, 0);
-    const gastosTotales = gastosRegistrados + planillas;
-    const ganancia = resumen.presupuesto + ingresosRegistrados - gastosTotales;
-    const baseMargen = resumen.presupuesto + ingresosRegistrados;
-    const margen = baseMargen ? (ganancia / baseMargen) * 100 : 0;
-    const porcentajeIngresos = resumen.presupuesto ? Math.round((ingresosRegistrados / resumen.presupuesto) * 100) : 0;
-    const porcentajeGastos = resumen.presupuesto ? Math.round((gastosTotales / resumen.presupuesto) * 100) : 0;
-    const obrasConPerdida = obras.filter((obra) => this.gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto) < 0).length;
-
-    return [
-      { etiqueta: 'Obras activas', valor: `${resumen.obrasActivas}`, detalle: `${resumen.obrasFinalizadas} finalizadas`, icono: 'helmet', tono: 'blue' },
-      { etiqueta: 'Obras registradas', valor: `${obras.length}`, detalle: `${obrasConPerdida} con perdida`, icono: 'grid', tono: obrasConPerdida ? 'red' : 'green', negativa: obrasConPerdida > 0 },
-      { etiqueta: 'Presupuesto total', valor: this.formatoMillones(resumen.presupuesto), detalle: `${obras.length} obras`, icono: 'calc', tono: 'violet' },
-      { etiqueta: 'Ingresos registrados', valor: this.formatoMillones(ingresosRegistrados), detalle: `${porcentajeIngresos}% del presupuesto`, icono: 'up', tono: 'green' },
-      { etiqueta: 'Gastos acumulados', valor: this.formatoMillones(gastosTotales), detalle: `${porcentajeGastos}% del presupuesto`, icono: 'down', tono: 'orange' },
-      { etiqueta: 'Ganancia actual', valor: this.formatoMillones(ganancia), detalle: `Margen ${this.porcentaje(margen)}`, icono: 'chart', tono: ganancia < 0 ? 'red' : 'mint', negativa: ganancia < 0 },
-      { etiqueta: 'Trabajadores activos', valor: `${resumen.trabajadoresActivos}`, detalle: `${this.datos.trabajadores().length} registrados`, icono: 'user', tono: 'purple' },
-      { etiqueta: 'Avance promedio', valor: this.porcentaje(resumen.avance), detalle: 'Progreso general', icono: 'chart', tono: 'cyan' },
-    ];
-  });
-
-  readonly categoriasDocumentos = [
-    'Todos',
-    'Contratos',
-    'Planos',
-    'Licencias',
-    'Comprobantes',
-    'Facturas',
-    'Boletas',
-    'Informes',
-    'Fotografías',
-    'Actas',
-    'Certificados',
-    'Otros',
-  ];
-
-  readonly documentosSistema = [
-    { nombre: 'Contrato principal Las Torres.pdf', tipo: 'PDF', tamano: '2.4 MB', fecha: '15 Mar 2024', tono: 'red' },
-    { nombre: 'Plano estructural E-01.dwg', tipo: 'DWG', tamano: '8.1 MB', fecha: '01 Mar 2024', tono: 'blue' },
-    { nombre: 'Licencia de construcción.pdf', tipo: 'PDF', tamano: '0.8 MB', fecha: '20 Feb 2024', tono: 'red' },
-    { nombre: 'Factura F001-00234.pdf', tipo: 'PDF', tamano: '0.3 MB', fecha: '20 Nov 2024', tono: 'orange' },
-    { nombre: 'Informe mensual Octubre 2024.docx', tipo: 'DOCX', tamano: '0.9 MB', fecha: '31 Oct 2024', tono: 'blue' },
-    { nombre: 'Acta de inicio de obra.pdf', tipo: 'PDF', tamano: '0.5 MB', fecha: '01 Mar 2024', tono: 'red' },
-    { nombre: 'Fotos avance Nov 22.zip', tipo: 'ZIP', tamano: '45.2 MB', fecha: '22 Nov 2024', tono: 'violet' },
-  ];
-
-  readonly reportesDisponibles = [
-    { nombre: 'Planillas por período', detalle: 'Detalle de pagos y descuentos de trabajadores' },
-    { nombre: 'Trabajadores', detalle: 'Listado y ficha técnica del personal' },
-    { nombre: 'Gastos', detalle: 'Egresos por categoría, obra y período' },
-    { nombre: 'Ingresos', detalle: 'Pagos de clientes y valorizaciones' },
-    { nombre: 'Ganancias y rentabilidad', detalle: 'Análisis financiero y márgenes por obra' },
-    { nombre: 'Ejecucion financiera', detalle: 'Presupuesto base frente a ingresos, gastos y ganancia' },
-    { nombre: 'Flujo de caja', detalle: 'Ingresos vs. egresos y proyecciones' },
-    { nombre: 'Cuentas por cobrar', detalle: 'Saldos pendientes y fechas de vencimiento' },
-    { nombre: 'Comparación de costos', detalle: 'Análisis comparativo entre obras' },
-  ];
-
-  readonly usuariosSistema = [
-    { nombre: 'Carlos Mendoza López', correo: 'cmendoza@cc.pe', rol: 'Administrador', estado: 'activo', foto: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=96&h=96&fit=crop&auto=format' },
-    { nombre: 'Ana Quispe Mamani', correo: 'aquispe@cc.pe', rol: 'Ing. Residente', estado: 'activo', foto: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=96&h=96&fit=crop&auto=format' },
-    { nombre: 'Rosa Chávez Torres', correo: 'rchavez@cc.pe', rol: 'Almacenero', estado: 'activo', foto: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=96&h=96&fit=crop&auto=format' },
-    { nombre: 'Luis García Rojas', correo: 'lgarcia@cc.pe', rol: 'Contador', estado: 'activo', foto: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=96&h=96&fit=crop&auto=format' },
-    { nombre: 'Inmobiliaria Pacífico', correo: 'admin@inmpac.pe', rol: 'Cliente', estado: 'activo', foto: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=96&h=96&fit=crop&auto=format' },
   ];
 
   readonly obraForm = this.fb.nonNullable.group({
@@ -492,14 +293,6 @@ export class PanelComponent {
     estado: ['pendiente' as Ingreso['estado'], Validators.required],
   });
 
-  readonly compraForm = this.fb.nonNullable.group({
-    materialId: [1, Validators.required],
-    cantidad: [30, [Validators.required, Validators.min(1)]],
-    precioUnitario: [28, [Validators.required, Validators.min(0)]],
-    proveedor: ['Proveedor registrado en compra', Validators.required],
-    comprobante: ['F002-8891', Validators.required],
-  });
-
   readonly etiquetasObraForm: Record<string, string> = {
     codigo: 'Codigo',
     nombre: 'Nombre',
@@ -559,102 +352,6 @@ export class PanelComponent {
     fecha: 'Fecha',
   };
 
-  readonly etiquetasCompraForm: Record<string, string> = {
-    materialId: 'Material',
-    cantidad: 'Cantidad',
-    precioUnitario: 'Precio unitario',
-    proveedor: 'Proveedor',
-  };
-
-  readonly obrasFiltradas = computed(() => {
-    const termino = this.busqueda().toLowerCase().trim();
-    const estado = this.filtroEstadoObra();
-    const orden = this.ordenObras();
-    return this.datos.obras().filter((obra) =>
-      [obra.codigo, obra.nombre, obra.cliente, obra.ubicacion]
-        .join(' ')
-        .toLowerCase()
-        .includes(termino),
-    )
-      .filter((obra) => estado === 'todos' || obra.estado === estado)
-      .sort((a, b) => {
-        if (orden === 'avance') return b.avance - a.avance;
-        if (orden === 'presupuesto') return b.presupuesto - a.presupuesto;
-        return a.nombre.localeCompare(b.nombre);
-      });
-  });
-
-  readonly trabajadoresFiltrados = computed(() => {
-    const termino = this.busqueda().toLowerCase().trim();
-    const cargo = this.filtroCargoTrabajador();
-    const estado = this.filtroEstadoTrabajador();
-    const orden = this.ordenTrabajadores();
-    return this.datos
-      .trabajadores()
-      .filter((trabajador) =>
-        [trabajador.nombres, trabajador.apellidos, trabajador.dni, this.cargoTrabajadorEtiqueta(trabajador.cargo)]
-          .join(' ')
-          .toLowerCase()
-          .includes(termino),
-      )
-      .filter((trabajador) => cargo === 'todos' || trabajador.cargo === cargo)
-      .filter((trabajador) => estado === 'todos' || trabajador.estado === estado)
-      .sort((a, b) => {
-        if (orden === 'nombres') {
-          return a.nombres.localeCompare(b.nombres, 'es', { sensitivity: 'base' })
-            || a.apellidos.localeCompare(b.apellidos, 'es', { sensitivity: 'base' });
-        }
-        if (orden === 'apellidos') {
-          return a.apellidos.localeCompare(b.apellidos, 'es', { sensitivity: 'base' })
-            || a.nombres.localeCompare(b.nombres, 'es', { sensitivity: 'base' });
-        }
-        return (b.aparicionesPlanillas ?? 0) - (a.aparicionesPlanillas ?? 0)
-          || a.nombres.localeCompare(b.nombres, 'es', { sensitivity: 'base' })
-          || a.apellidos.localeCompare(b.apellidos, 'es', { sensitivity: 'base' });
-      });
-  });
-  readonly totalPaginasTrabajadores = computed(() =>
-    Math.max(1, Math.ceil(this.trabajadoresFiltrados().length / this.trabajadoresPorPagina)),
-  );
-  readonly paginaActualTrabajadores = computed(() =>
-    Math.min(this.paginaTrabajadores(), this.totalPaginasTrabajadores()),
-  );
-  readonly paginasTrabajadores = computed(() =>
-    Array.from({ length: this.totalPaginasTrabajadores() }, (_, indice) => indice + 1),
-  );
-  readonly trabajadoresPaginados = computed(() => {
-    const inicio = (this.paginaActualTrabajadores() - 1) * this.trabajadoresPorPagina;
-    return this.trabajadoresFiltrados().slice(inicio, inicio + this.trabajadoresPorPagina);
-  });
-  readonly inicioRangoTrabajadores = computed(() =>
-    this.trabajadoresFiltrados().length
-      ? (this.paginaActualTrabajadores() - 1) * this.trabajadoresPorPagina + 1
-      : 0,
-  );
-  readonly finRangoTrabajadores = computed(() =>
-    Math.min(
-      this.paginaActualTrabajadores() * this.trabajadoresPorPagina,
-      this.trabajadoresFiltrados().length,
-    ),
-  );
-
-  readonly obraSeleccionada = computed(() => this.datos.obras()[0]);
-  readonly asistenciaResumen = computed(() => {
-    const asistencias = this.datos.asistencias();
-    return {
-      presente: asistencias.filter((asistencia) => asistencia.estado === 'presente').length,
-      tardanza: asistencias.filter((asistencia) => asistencia.estado === 'tardanza').length,
-      falta: asistencias.filter((asistencia) => asistencia.estado === 'falta').length,
-      permiso: asistencias.filter((asistencia) => asistencia.estado === 'permiso').length,
-      descanso: asistencias.filter((asistencia) => asistencia.estado === 'descanso').length,
-      total: asistencias.length,
-      fecha: asistencias[0]?.fecha ?? '2024-11-22',
-    };
-  });
-  readonly asistenciaPorcentaje = computed(() => {
-    const resumen = this.asistenciaResumen();
-    return resumen.total ? Math.round((resumen.presente / resumen.total) * 100) : 0;
-  });
   readonly obraPlanillasSeleccionada = computed(() => {
     const obras = this.datos.obras();
     const seleccionadaId = this.obraPlanillasSeleccionadaId();
@@ -679,388 +376,6 @@ export class PanelComponent {
       monto: planillas.reduce((total, planilla) => total + planilla.total, 0),
     };
   });
-  readonly obraGastosSeleccionada = computed(() => {
-    const obras = this.datos.obras();
-    if (!obras.length) {
-      return null;
-    }
-    const seleccionadaId = this.obraGastosSeleccionadaId();
-    return seleccionadaId ? obras.find((obra) => obra.id === seleccionadaId) ?? null : null;
-  });
-  readonly gastosFiltrados = computed(() => {
-    const obra = this.obraGastosSeleccionada();
-    const termino = this.busqueda().trim().toLowerCase();
-    const categoria = this.filtroCategoriaGasto();
-    const estado = this.filtroEstadoGasto();
-    const inicio = this.fechaInicioGasto();
-    const fin = this.fechaFinGasto();
-
-    return this.datos.gastos()
-      .filter((gasto) => !obra || gasto.obraId === obra.id)
-      .filter((gasto) => !termino || [gasto.categoria, gasto.descripcion].join(' ').toLowerCase().includes(termino))
-      .filter((gasto) => categoria === 'todas' || gasto.categoria === categoria)
-      .filter((gasto) => estado === 'todos' || gasto.estado === estado)
-      .filter((gasto) => !inicio || gasto.fecha >= inicio)
-      .filter((gasto) => !fin || gasto.fecha <= fin);
-  });
-  readonly gastosResumen = computed(() => {
-    const gastos = this.gastosFiltrados();
-    const sumar = (estado?: Gasto['estado']) => gastos
-      .filter((gasto) => !estado || gasto.estado === estado)
-      .reduce((total, gasto) => total + gasto.monto, 0);
-    return {
-      total: sumar(),
-      registros: gastos.length,
-      pendientes: sumar('pendiente'),
-      pagados: sumar('pagado'),
-      cantidadPendientes: gastos.filter((gasto) => gasto.estado === 'pendiente').length,
-      cantidadPagados: gastos.filter((gasto) => gasto.estado === 'pagado').length,
-    };
-  });
-  readonly obraIngresosSeleccionada = computed(() => {
-    const obras = this.datos.obras();
-    if (!obras.length) {
-      return null;
-    }
-    const seleccionadaId = this.obraIngresosSeleccionadaId();
-    return seleccionadaId ? obras.find((obra) => obra.id === seleccionadaId) ?? null : null;
-  });
-  readonly ingresosFiltrados = computed(() => {
-    const obra = this.obraIngresosSeleccionada();
-    const termino = this.busqueda().trim().toLowerCase();
-    const estado = this.filtroEstadoIngreso();
-
-    return this.datos.ingresos()
-      .filter((ingreso) => !obra || ingreso.obraId === obra.id)
-      .filter((ingreso) => !termino || [ingreso.cliente, ingreso.tipo, this.datos.nombreObra(ingreso.obraId)].join(' ').toLowerCase().includes(termino))
-      .filter((ingreso) => estado === 'todos' || ingreso.estado === estado);
-  });
-  readonly ingresosResumen = computed(() => {
-    const obra = this.obraIngresosSeleccionada();
-    const ingresos = this.ingresosFiltrados();
-    const contratado = obra?.presupuesto ?? this.datos.obras().reduce((total, item) => total + item.presupuesto, 0);
-    const sumar = (estado?: Ingreso['estado']) => ingresos
-      .filter((ingreso) => !estado || ingreso.estado === estado)
-      .reduce((total, ingreso) => total + ingreso.monto, 0);
-    return {
-      contratado,
-      total: sumar(),
-      recibidos: sumar('pagado'),
-      porCobrar: sumar('pendiente'),
-      registros: ingresos.length,
-      porcentaje: contratado ? Math.round((sumar('pagado') / contratado) * 100) : 0,
-    };
-  });
-  readonly obraReportesSeleccionada = computed(() => {
-    const obras = this.datos.obras();
-    const seleccionadaId = this.obraReportesSeleccionadaId();
-    return seleccionadaId ? obras.find((obra) => obra.id === seleccionadaId) ?? null : null;
-  });
-  readonly obrasReporte = computed(() => {
-    const obra = this.obraReportesSeleccionada();
-    return obra ? [obra] : this.datos.obras();
-  });
-  readonly ingresosReporte = computed(() => {
-    const obra = this.obraReportesSeleccionada();
-    return this.datos.ingresos().filter((ingreso) => !obra || ingreso.obraId === obra.id);
-  });
-  readonly gastosReporte = computed(() => {
-    const obra = this.obraReportesSeleccionada();
-    return this.datos.gastos().filter((gasto) => !obra || gasto.obraId === obra.id);
-  });
-  readonly planillasReporte = computed(() => {
-    const obra = this.obraReportesSeleccionada();
-    return this.datos.planillas().filter((planilla) => !obra || planilla.obraId === obra.id);
-  });
-  readonly obrasRecientesDashboard = computed(() =>
-    [...this.datos.obras()]
-      .sort((a, b) => b.id - a.id)
-      .slice(0, 5),
-  );
-  readonly resumenOperativoDashboard = computed(() => {
-    const ingresosPendientes = this.datos.ingresos().filter((ingreso) => ingreso.estado === 'pendiente');
-    const gastosPendientes = this.datos.gastos().filter((gasto) => gasto.estado === 'pendiente');
-    const planillasPendientes = this.datos.planillas().filter((planilla) => !this.estadoPlanillaPagada(planilla));
-    const porCobrar = ingresosPendientes.reduce((total, ingreso) => total + ingreso.monto, 0);
-    const porPagar = gastosPendientes.reduce((total, gasto) => total + gasto.monto, 0)
-      + planillasPendientes.reduce((total, planilla) => total + planilla.total, 0);
-    const proximaPlanilla = [...planillasPendientes].sort((a, b) => (a.fechaInicio ?? '').localeCompare(b.fechaInicio ?? '') || a.id - b.id)[0];
-
-    return [
-      {
-        etiqueta: 'Cuentas por cobrar',
-        valor: this.formatoMillones(porCobrar),
-        detalle: `${ingresosPendientes.length} ingresos pendientes`,
-        tono: 'orange',
-      },
-      {
-        etiqueta: 'Cuentas por pagar',
-        valor: this.formatoMillones(porPagar),
-        detalle: `${gastosPendientes.length + planillasPendientes.length} compromisos pendientes`,
-        tono: porPagar > 0 ? 'red' : 'green',
-      },
-      {
-        etiqueta: 'Proxima planilla',
-        valor: proximaPlanilla ? this.formatoMoneda(proximaPlanilla.total) : this.formatoMoneda(0),
-        detalle: proximaPlanilla ? `${proximaPlanilla.periodo} - ${proximaPlanilla.obra}` : 'Sin planillas pendientes',
-        tono: proximaPlanilla ? 'blue' : 'green',
-      },
-    ];
-  });
-  readonly progresoFinancieroDashboard = computed(() => {
-    const resumen = this.datos.resumen();
-    const ingresosRegistrados = this.datos.ingresos().reduce((total, ingreso) => total + ingreso.monto, 0);
-    const gastosTotales = this.datos.gastos().reduce((total, gasto) => total + gasto.monto, 0)
-      + this.datos.planillas().reduce((total, planilla) => total + planilla.total, 0);
-    const ganancia = resumen.presupuesto + ingresosRegistrados - gastosTotales;
-    const baseMargen = resumen.presupuesto + ingresosRegistrados;
-
-    return {
-      cobranza: resumen.presupuesto ? Math.min(100, Math.round((ingresosRegistrados / resumen.presupuesto) * 100)) : 0,
-      ejecucion: resumen.presupuesto ? Math.min(100, Math.round((gastosTotales / resumen.presupuesto) * 100)) : 0,
-      margen: baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0,
-      ingresosPagados: ingresosRegistrados,
-      gastosTotales,
-      ganancia,
-    };
-  });
-  readonly progresoFinancieroReporte = computed(() => {
-    const presupuesto = this.obrasReporte().reduce((total, obra) => total + obra.presupuesto, 0);
-    const ingresosRegistrados = this.ingresosReporte().reduce((total, ingreso) => total + ingreso.monto, 0);
-    const gastosTotales = this.gastosReporte().reduce((total, gasto) => total + gasto.monto, 0)
-      + this.planillasReporte().reduce((total, planilla) => total + planilla.total, 0);
-    const ganancia = presupuesto + ingresosRegistrados - gastosTotales;
-    const baseMargen = presupuesto + ingresosRegistrados;
-
-    return {
-      presupuesto,
-      ingresosRegistrados,
-      gastosTotales,
-      ganancia,
-      cobranza: presupuesto ? Math.min(100, Math.round((ingresosRegistrados / presupuesto) * 100)) : 0,
-      ejecucion: presupuesto ? Math.min(100, Math.round((gastosTotales / presupuesto) * 100)) : 0,
-      margen: baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0,
-    };
-  });
-  readonly rentabilidadObrasReporte = computed(() =>
-    this.obrasReporte()
-      .map((obra) => {
-        const ingresos = this.datos.ingresos()
-          .filter((ingreso) => ingreso.obraId === obra.id)
-          .reduce((total, ingreso) => total + ingreso.monto, 0);
-        const gastos = this.datos.gastos()
-          .filter((gasto) => gasto.obraId === obra.id)
-          .reduce((total, gasto) => total + gasto.monto, 0)
-          + this.datos.planillas()
-            .filter((planilla) => planilla.obraId === obra.id)
-            .reduce((total, planilla) => total + planilla.total, 0);
-        const ganancia = this.gananciaObra(ingresos, gastos, obra.presupuesto);
-        const baseMargen = obra.presupuesto + ingresos;
-        const margen = baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0;
-        return {
-          nombre: obra.nombre.length > 24 ? `${obra.nombre.slice(0, 24)}...` : obra.nombre,
-          margen,
-          ancho: Math.min(100, Math.max(8, Math.abs(margen) * 3)),
-          negativa: margen < 0,
-        };
-      })
-      .sort((a, b) => b.margen - a.margen)
-      .slice(0, 6),
-  );
-  readonly categoriasGastoReporte = computed(() => {
-    const grupos = new Map<string, number>();
-    this.gastosReporte().forEach((gasto) => grupos.set(gasto.categoria, (grupos.get(gasto.categoria) ?? 0) + gasto.monto));
-    const totalPlanillas = this.planillasReporte().reduce((total, planilla) => total + planilla.total, 0);
-    if (totalPlanillas > 0) {
-      grupos.set('Planillas', (grupos.get('Planillas') ?? 0) + totalPlanillas);
-    }
-    const total = [...grupos.values()].reduce((suma, monto) => suma + monto, 0);
-
-    return [...grupos.entries()]
-      .map(([categoria, monto]) => ({
-        categoria,
-        monto,
-        porcentaje: total ? Math.round((monto / total) * 100) : 0,
-      }))
-      .sort((a, b) => b.monto - a.monto)
-      .slice(0, 6);
-  });
-  readonly graficoIngresosGastosReporte = computed(() => {
-    const ingresosPorMes = new Map<string, number>();
-    const gastosPorMes = new Map<string, number>();
-    const fechasMovimiento: Date[] = [];
-    const registrarMovimiento = (mapa: Map<string, number>, fechaTexto: string | undefined, monto: number) => {
-      if (!fechaTexto) {
-        return;
-      }
-      const fecha = new Date(`${fechaTexto}T00:00:00`);
-      if (Number.isNaN(fecha.getTime())) {
-        return;
-      }
-      const clave = this.claveMes(fecha);
-      mapa.set(clave, (mapa.get(clave) ?? 0) + monto);
-      fechasMovimiento.push(fecha);
-    };
-
-    this.ingresosReporte().forEach((ingreso) => registrarMovimiento(ingresosPorMes, ingreso.fecha, ingreso.monto));
-    this.gastosReporte().forEach((gasto) => registrarMovimiento(gastosPorMes, gasto.fecha, gasto.monto));
-    this.planillasReporte().forEach((planilla) => registrarMovimiento(gastosPorMes, planilla.fechaInicio ?? planilla.fechaFin, planilla.total));
-
-    const fechaFinal = fechasMovimiento.length
-      ? new Date(Math.max(...fechasMovimiento.map((fecha) => fecha.getTime())))
-      : new Date();
-    const meses = Array.from({ length: 6 }, (_, indice) => new Date(fechaFinal.getFullYear(), fechaFinal.getMonth() - (5 - indice), 1));
-    const puntos = meses.map((fecha) => {
-      const clave = this.claveMes(fecha);
-      return {
-        etiqueta: this.etiquetaMes(fecha),
-        valorA: ingresosPorMes.get(clave) ?? 0,
-        valorB: gastosPorMes.get(clave) ?? 0,
-      };
-    });
-    const maximoReal = Math.max(0, ...puntos.flatMap((punto) => [punto.valorA, punto.valorB ?? 0]));
-    const maximo = Math.max(1, maximoReal);
-    const baseX = 58;
-    const baseY = 216;
-    const ancho = 800;
-    const alto = 192;
-    const paso = puntos.length > 1 ? ancho / (puntos.length - 1) : ancho;
-    const puntoSvg = (valor: number, indice: number) => {
-      const x = baseX + paso * indice;
-      const y = baseY - (valor / maximo) * alto;
-      return `${Math.round(x)},${Math.round(y)}`;
-    };
-
-    return {
-      ingresos: puntos.map((punto, indice) => puntoSvg(punto.valorA, indice)).join(' '),
-      gastos: puntos.map((punto, indice) => puntoSvg(punto.valorB ?? 0, indice)).join(' '),
-      etiquetas: puntos.map((punto, indice) => ({
-        etiqueta: punto.etiqueta,
-        x: Math.round(baseX + paso * indice - 6),
-      })),
-      maximo: maximoReal ? this.formatoMillones(maximoReal) : 'S/ 0',
-    };
-  });
-  readonly cuentasPendientesReporte = computed(() => {
-    const ingresosPendientes = this.ingresosReporte().filter((ingreso) => ingreso.estado === 'pendiente');
-    const gastosPendientes = this.gastosReporte().filter((gasto) => gasto.estado === 'pendiente');
-    const planillasPendientes = this.planillasReporte().filter((planilla) => !this.estadoPlanillaPagada(planilla));
-    const totalIngresos = ingresosPendientes.reduce((total, ingreso) => total + ingreso.monto, 0);
-    const totalGastos = gastosPendientes.reduce((total, gasto) => total + gasto.monto, 0);
-    const totalPlanillas = planillasPendientes.reduce((total, planilla) => total + planilla.total, 0);
-
-    return [
-      {
-        titulo: 'Por cobrar',
-        monto: totalIngresos,
-        detalle: `${ingresosPendientes.length} ingresos pendientes`,
-        tono: 'orange',
-      },
-      {
-        titulo: 'Gastos por pagar',
-        monto: totalGastos,
-        detalle: `${gastosPendientes.length} gastos pendientes`,
-        tono: 'red',
-      },
-      {
-        titulo: 'Planillas por pagar',
-        monto: totalPlanillas,
-        detalle: `${planillasPendientes.length} planillas pendientes`,
-        tono: 'blue',
-      },
-    ];
-  });
-  readonly planillasTablaReporte = computed(() => {
-    const planillas = [...this.planillasReporte()].sort((a, b) => this.compararPlanillasPorFecha(a, b));
-    const obra = this.obraReportesSeleccionada();
-
-    const filaPlanilla = (planilla: Planilla, numero?: number) => ({
-      periodo: numero ? this.periodoSemana(
-        numero,
-        this.fechaLocal(planilla.fechaInicio ?? ''),
-        this.fechaLocal(planilla.fechaFin ?? ''),
-      ) : planilla.periodo,
-      obra: planilla.obra,
-      trabajadores: planilla.trabajadores,
-      total: planilla.total,
-      estado: this.estadoPlanillaEtiqueta(planilla),
-      vacia: false,
-    });
-
-    if (!obra || !planillas.length) {
-      return planillas.map((planilla) => filaPlanilla(planilla)).reverse();
-    }
-
-    const primeraFecha = planillas
-      .map((planilla) => this.fechaLocal(planilla.fechaInicio ?? ''))
-      .find((fecha): fecha is Date => fecha !== null);
-
-    if (!primeraFecha) {
-      return planillas.map((planilla, indice) => filaPlanilla(planilla, indice + 1)).reverse();
-    }
-
-    const porSemana = new Map<number, Planilla[]>();
-    let semanaMaxima = 1;
-    planillas.forEach((planilla, indice) => {
-      const fecha = this.fechaLocal(planilla.fechaInicio ?? '');
-      const numeroSemana = fecha
-        ? Math.max(1, Math.floor(this.diferenciaDias(primeraFecha, fecha) / 7) + 1)
-        : indice + 1;
-      semanaMaxima = Math.max(semanaMaxima, numeroSemana);
-      porSemana.set(numeroSemana, [...(porSemana.get(numeroSemana) ?? []), planilla]);
-    });
-
-    const filas: Array<{ periodo: string; obra: string; trabajadores: number; total: number; estado: string; vacia: boolean }> = [];
-    for (let numero = 1; numero <= semanaMaxima; numero += 1) {
-      const planillasSemana = porSemana.get(numero) ?? [];
-      if (!planillasSemana.length) {
-        const inicio = this.sumarDias(primeraFecha, (numero - 1) * 7);
-        const fin = this.sumarDias(inicio, this.diasBasePlanilla - 1);
-        filas.push({
-          periodo: this.periodoSemana(numero, inicio, fin),
-          obra: obra.nombre,
-          trabajadores: 0,
-          total: 0,
-          estado: 'Sin trabajo',
-          vacia: true,
-        });
-        continue;
-      }
-      planillasSemana.forEach((planilla) => filas.push(filaPlanilla(planilla, numero)));
-    }
-
-    return filas.reverse();
-  });
-  readonly comparativoObrasReporte = computed(() =>
-    this.obrasReporte()
-      .map((obra) => {
-        const ingresos = this.datos.ingresos()
-          .filter((ingreso) => ingreso.obraId === obra.id)
-          .reduce((total, ingreso) => total + ingreso.monto, 0);
-        const gastosDirectos = this.datos.gastos()
-          .filter((gasto) => gasto.obraId === obra.id)
-          .reduce((total, gasto) => total + gasto.monto, 0);
-        const planillas = this.datos.planillas()
-          .filter((planilla) => planilla.obraId === obra.id)
-          .reduce((total, planilla) => total + planilla.total, 0);
-        const gastos = gastosDirectos + planillas;
-        const ganancia = this.gananciaObra(ingresos, gastos, obra.presupuesto);
-        const baseMargen = obra.presupuesto + ingresos;
-
-        return {
-          obra: obra.nombre,
-          cliente: obra.cliente,
-          presupuesto: obra.presupuesto,
-          ingresos,
-          gastos,
-          planillas,
-          ganancia,
-          margen: baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0,
-          estado: this.estadoObraEtiqueta(obra.estado),
-        };
-      })
-      .sort((a, b) => b.ganancia - a.ganancia),
-  );
   readonly trabajadoresPlanilla = computed(() => {
     this.planillaRangoVersion();
     const obraId = Number(this.planillaForm.controls.obraId.value);
@@ -1113,22 +428,6 @@ export class PanelComponent {
   readonly trabajadoresIncluidosPlanilla = computed(() =>
     this.trabajadoresPlanilla().filter((trabajador) => (this.diasPlanilla()[trabajador.id] ?? 0) > 0 || (this.horasExtrasPlanilla()[trabajador.id] ?? 0) > 0).length,
   );
-  readonly obraDetalle = computed(() => {
-    const id = this.obraDetalleId();
-    return id ? this.datos.obras().find((obra) => obra.id === id) ?? null : null;
-  });
-  readonly planillasObraDetalle = computed(() => {
-    const obra = this.obraDetalle();
-    return obra ? this.datos.planillas().filter((planilla) => planilla.obraId === obra.id) : [];
-  });
-  readonly gastosObraDetalle = computed(() => {
-    const obra = this.obraDetalle();
-    return obra ? this.datos.gastos().filter((gasto) => gasto.obraId === obra.id) : [];
-  });
-  readonly ingresosObraDetalle = computed(() => {
-    const obra = this.obraDetalle();
-    return obra ? this.datos.ingresos().filter((ingreso) => ingreso.obraId === obra.id) : [];
-  });
   readonly obraEliminando = computed(() => {
     const id = this.obraEliminandoId();
     return id ? this.datos.obras().find((obra) => obra.id === id) ?? null : null;
@@ -1170,7 +469,6 @@ export class PanelComponent {
   });
 
   constructor() {
-    this.datos.cargarDatos();
     this.route.data.subscribe((data) => {
       const vistaRuta = data['vista'] as Vista | undefined;
       if (vistaRuta) {
@@ -1184,6 +482,7 @@ export class PanelComponent {
           this.gastosMantenedorAbierto.set(vistaRuta === 'categorias-gasto');
           this.ingresosMantenedorAbierto.set(vistaRuta === 'tipos-ingreso');
         }
+        this.datos.cargarVista(vistaRuta as VistaDatos);
       }
     });
   }
@@ -1203,9 +502,6 @@ export class PanelComponent {
     this.vistaDetalleObra.set(false);
     this.obraDetalleId.set(null);
     this.busqueda.set('');
-    this.filtroCargoTrabajador.set('todos');
-    this.filtroEstadoTrabajador.set('todos');
-    this.paginaTrabajadores.set(1);
     if (this.esVistaMantenedor(vista)) {
       this.mantenedorMenuAbierto.set(true);
       this.mantenedorTab.set(vista);
@@ -1637,14 +933,10 @@ export class PanelComponent {
 
   eliminarTrabajador(trabajador: Trabajador): void {
     const apariciones = trabajador.aparicionesPlanillas ?? 0;
-    const asistencias = trabajador.registrosAsistencia ?? 0;
-    const tieneHistorial = trabajador.tieneHistorial || apariciones > 0 || asistencias > 0;
+    const tieneHistorial = trabajador.tieneHistorial || apariciones > 0;
 
     if (tieneHistorial) {
-      const detalleHistorial = [
-        `${apariciones} ${apariciones === 1 ? 'planilla' : 'planillas'}`,
-        `${asistencias} ${asistencias === 1 ? 'asistencia' : 'asistencias'}`,
-      ].join(' y ');
+      const detalleHistorial = `${apariciones} ${apariciones === 1 ? 'planilla' : 'planillas'}`;
 
       if (trabajador.estado === 'inactivo') {
         this.abrirConfirmacionEliminar({
@@ -1662,7 +954,7 @@ export class PanelComponent {
         titulo: 'Desactivar trabajador',
         elemento: this.nombreCompletoTrabajador(trabajador),
         detalle: `DNI ${trabajador.dni} - ${detalleHistorial}`,
-        advertencia: 'Tiene historial asociado y no puede eliminarse. Se pasara a Inactivo para conservar sus planillas y asistencias.',
+        advertencia: 'Tiene historial asociado y no puede eliminarse. Se pasara a Inactivo para conservar sus planillas.',
         confirmarTexto: 'Pasar a inactivo',
         accion: () => {
           this.datos.cambiarEstadoTrabajador(trabajador.id, 'inactivo').subscribe({
@@ -1709,39 +1001,16 @@ export class PanelComponent {
     this.cambiarEstadoTrabajador(trabajador, nuevoEstado);
   }
 
-  actualizarBusquedaTrabajador(valor: string): void {
-    this.busqueda.set(valor);
-    this.paginaTrabajadores.set(1);
-  }
-
-  actualizarFiltroCargoTrabajador(valor: 'todos' | Trabajador['cargo']): void {
-    this.filtroCargoTrabajador.set(valor);
-    this.paginaTrabajadores.set(1);
-  }
-
-  actualizarFiltroEstadoTrabajador(valor: 'todos' | Trabajador['estado']): void {
-    this.filtroEstadoTrabajador.set(valor);
-    this.paginaTrabajadores.set(1);
-  }
-
-  actualizarOrdenTrabajadores(valor: 'apariciones' | 'nombres' | 'apellidos'): void {
-    this.ordenTrabajadores.set(valor);
-    this.paginaTrabajadores.set(1);
-  }
-
-  irPaginaTrabajadores(pagina: number): void {
-    const paginaValida = Math.min(Math.max(1, pagina), this.totalPaginasTrabajadores());
-    this.paginaTrabajadores.set(paginaValida);
-  }
-
   alternarEstadoCargo(cargo: Cargo): void {
     const nuevoEstado: Cargo['estado'] = cargo.estado === 'activo' ? 'inactivo' : 'activo';
     this.datos.actualizarCargo(cargo.id, {
       nombre: cargo.nombre,
       sueldo: cargo.sueldo,
       estado: nuevoEstado,
+    }).subscribe({
+      next: (mensaje) => this.mostrarMensaje(mensaje || `Estado del cargo ${cargo.nombre} actualizado.`),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del cargo.')),
     });
-    this.mostrarMensaje(`Estado del cargo ${cargo.nombre} actualizado.`);
   }
 
   alternarEstadoFormulario(tipo: 'trabajador' | 'cargo'): void {
@@ -1756,7 +1025,11 @@ export class PanelComponent {
   }
 
   guardarCargo(): void {
-    if (!this.validarFormulario(this.cargoForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.cargoForm);
+    if (!this.validarFormulario(this.cargoForm, '')) {
       return;
     }
     const cargoId = this.cargoEditandoId();
@@ -1766,16 +1039,22 @@ export class PanelComponent {
       sueldo: Number(formulario.sueldo),
       estado: formulario.estado,
     };
-    if (cargoId) {
-      this.datos.actualizarCargo(cargoId, datos);
-    } else {
-      this.datos.crearCargo(datos);
-    }
-    this.cerrarModal();
-    this.vista.set('cargos');
-    this.mantenedorTab.set('cargos');
-    this.mantenedorMenuAbierto.set(true);
-    this.mostrarMensaje(cargoId ? 'Cargo actualizado correctamente.' : 'Cargo registrado correctamente.');
+    const solicitud = cargoId ? this.datos.actualizarCargo(cargoId, datos) : this.datos.crearCargo(datos);
+    this.formularioEnviando.set('cargo');
+    solicitud.pipe(finalize(() => this.formularioEnviando.set(null))).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.vista.set('cargos');
+        this.mantenedorTab.set('cargos');
+        this.mantenedorMenuAbierto.set(true);
+        this.mostrarMensaje(mensaje || (cargoId ? 'Cargo actualizado correctamente.' : 'Cargo registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.cargoForm,
+        error,
+        cargoId ? 'No se pudo actualizar el cargo.' : 'No se pudo registrar el cargo.',
+      ),
+    });
   }
 
   editarCargo(cargo: Cargo): void {
@@ -1795,15 +1074,23 @@ export class PanelComponent {
       detalle: `Sueldo: ${this.formatoMoneda(cargo.sueldo)}`,
       advertencia: 'Esta accion eliminara el cargo del mantenedor.',
       accion: () => {
-        this.datos.eliminarCargo(cargo.id);
-        this.cerrarModal();
-        this.mostrarMensaje('Cargo eliminado correctamente.');
+        this.datos.eliminarCargo(cargo.id).subscribe({
+          next: (mensaje) => {
+            this.cerrarModal();
+            this.mostrarMensaje(mensaje || 'Cargo eliminado correctamente.');
+          },
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el cargo.')),
+        });
       },
     });
   }
 
   guardarCliente(): void {
-    if (!this.validarFormulario(this.clienteForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.clienteForm);
+    if (!this.validarFormulario(this.clienteForm, '')) {
       return;
     }
     const id = this.clienteEditandoId();
@@ -1815,9 +1102,19 @@ export class PanelComponent {
       direccion: formulario.direccion.trim(),
       estado: formulario.estado,
     };
-    id ? this.datos.actualizarCliente(id, datos) : this.datos.crearCliente(datos);
-    this.cerrarModal();
-    this.mostrarMensaje(id ? 'Cliente actualizado correctamente.' : 'Cliente registrado correctamente.');
+    const solicitud = id ? this.datos.actualizarCliente(id, datos) : this.datos.crearCliente(datos);
+    this.formularioEnviando.set('cliente');
+    solicitud.pipe(finalize(() => this.formularioEnviando.set(null))).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.mostrarMensaje(mensaje || (id ? 'Cliente actualizado correctamente.' : 'Cliente registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.clienteForm,
+        error,
+        id ? 'No se pudo actualizar el cliente.' : 'No se pudo registrar el cliente.',
+      ),
+    });
   }
 
   editarCliente(cliente: Cliente): void {
@@ -1827,7 +1124,10 @@ export class PanelComponent {
   }
 
   alternarEstadoCliente(cliente: Cliente): void {
-    this.datos.actualizarCliente(cliente.id, { ...cliente, estado: cliente.estado === 'activo' ? 'inactivo' : 'activo' });
+    this.datos.actualizarCliente(cliente.id, { ...cliente, estado: cliente.estado === 'activo' ? 'inactivo' : 'activo' }).subscribe({
+      next: (mensaje) => this.mostrarMensaje(mensaje || 'Estado del cliente actualizado.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del cliente.')),
+    });
   }
 
   eliminarCliente(cliente: Cliente): void {
@@ -1854,15 +1154,29 @@ export class PanelComponent {
   }
 
   guardarCategoriaGasto(): void {
-    if (!this.validarFormulario(this.categoriaGastoForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.categoriaGastoForm);
+    if (!this.validarFormulario(this.categoriaGastoForm, '')) {
       return;
     }
     const id = this.categoriaGastoEditandoId();
     const datos = this.categoriaGastoForm.getRawValue();
     datos.nombre = datos.nombre.trim();
-    id ? this.datos.actualizarCategoriaGasto(id, datos) : this.datos.crearCategoriaGasto(datos);
-    this.cerrarModal();
-    this.mostrarMensaje(id ? 'Categoria actualizada correctamente.' : 'Categoria registrada correctamente.');
+    const solicitud = id ? this.datos.actualizarCategoriaGasto(id, datos) : this.datos.crearCategoriaGasto(datos);
+    this.formularioEnviando.set('categoria-gasto');
+    solicitud.pipe(finalize(() => this.formularioEnviando.set(null))).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.mostrarMensaje(mensaje || (id ? 'Categoria actualizada correctamente.' : 'Categoria registrada correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.categoriaGastoForm,
+        error,
+        id ? 'No se pudo actualizar la categoria.' : 'No se pudo registrar la categoria.',
+      ),
+    });
   }
 
   editarCategoriaGasto(categoria: CategoriaGasto): void {
@@ -1872,7 +1186,10 @@ export class PanelComponent {
   }
 
   alternarEstadoCategoriaGasto(categoria: CategoriaGasto): void {
-    this.datos.actualizarCategoriaGasto(categoria.id, { ...categoria, estado: categoria.estado === 'activo' ? 'inactivo' : 'activo' });
+    this.datos.actualizarCategoriaGasto(categoria.id, { ...categoria, estado: categoria.estado === 'activo' ? 'inactivo' : 'activo' }).subscribe({
+      next: (mensaje) => this.mostrarMensaje(mensaje || 'Estado de la categoria actualizado.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado de la categoria.')),
+    });
   }
 
   eliminarCategoriaGasto(categoria: CategoriaGasto): void {
@@ -1895,15 +1212,29 @@ export class PanelComponent {
   }
 
   guardarTipoIngreso(): void {
-    if (!this.validarFormulario(this.tipoIngresoForm)) {
+    if (this.formularioEnviando()) {
+      return;
+    }
+    this.prepararValidacionApi(this.tipoIngresoForm);
+    if (!this.validarFormulario(this.tipoIngresoForm, '')) {
       return;
     }
     const id = this.tipoIngresoEditandoId();
     const datos = this.tipoIngresoForm.getRawValue();
     datos.nombre = datos.nombre.trim();
-    id ? this.datos.actualizarTipoIngreso(id, datos) : this.datos.crearTipoIngreso(datos);
-    this.cerrarModal();
-    this.mostrarMensaje(id ? 'Tipo de ingreso actualizado correctamente.' : 'Tipo de ingreso registrado correctamente.');
+    const solicitud = id ? this.datos.actualizarTipoIngreso(id, datos) : this.datos.crearTipoIngreso(datos);
+    this.formularioEnviando.set('tipo-ingreso');
+    solicitud.pipe(finalize(() => this.formularioEnviando.set(null))).subscribe({
+      next: (mensaje) => {
+        this.cerrarModal();
+        this.mostrarMensaje(mensaje || (id ? 'Tipo de ingreso actualizado correctamente.' : 'Tipo de ingreso registrado correctamente.'));
+      },
+      error: (error) => this.aplicarErroresApiFormulario(
+        this.tipoIngresoForm,
+        error,
+        id ? 'No se pudo actualizar el tipo de ingreso.' : 'No se pudo registrar el tipo de ingreso.',
+      ),
+    });
   }
 
   editarTipoIngreso(tipo: TipoIngreso): void {
@@ -1913,7 +1244,10 @@ export class PanelComponent {
   }
 
   alternarEstadoTipoIngreso(tipo: TipoIngreso): void {
-    this.datos.actualizarTipoIngreso(tipo.id, { ...tipo, estado: tipo.estado === 'activo' ? 'inactivo' : 'activo' });
+    this.datos.actualizarTipoIngreso(tipo.id, { ...tipo, estado: tipo.estado === 'activo' ? 'inactivo' : 'activo' }).subscribe({
+      next: (mensaje) => this.mostrarMensaje(mensaje || 'Estado del tipo de ingreso actualizado.'),
+      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del tipo de ingreso.')),
+    });
   }
 
   eliminarTipoIngreso(tipo: TipoIngreso): void {
@@ -2050,7 +1384,7 @@ export class PanelComponent {
   }
 
   prepararNuevoGasto(): void {
-    const obraId = this.obraGastosSeleccionada()?.id ?? null;
+    const obraId = this.obraGastosSeleccionadaId();
     this.gastoEditandoId.set(null);
     this.gastoForm.reset({
       obraId,
@@ -2187,7 +1521,7 @@ export class PanelComponent {
   }
 
   prepararNuevoIngreso(): void {
-    const obra = this.obraIngresosSeleccionada();
+    const obra = this.datos.obras().find((item) => item.id === this.obraIngresosSeleccionadaId()) ?? null;
     this.ingresoEditandoId.set(null);
     this.ingresoForm.reset({
       obraId: obra?.id ?? null,
@@ -2206,21 +1540,6 @@ export class PanelComponent {
 
     const clientesActivos = new Set(this.clientesActivos().map((cliente) => cliente.id));
     return obra.clienteIds.find((clienteId) => clientesActivos.has(clienteId)) ?? null;
-  }
-
-  guardarCompra(): void {
-    if (!this.validarFormulario(this.compraForm)) {
-      return;
-    }
-    const { materialId, cantidad, precioUnitario } = this.compraForm.getRawValue();
-    this.datos.registrarCompra(materialId, cantidad, precioUnitario);
-    this.cerrarModal();
-    this.vista.set('materiales');
-    this.mostrarMensaje('Compra registrada y stock actualizado.');
-  }
-
-  registrarAsistenciaRapida(): void {
-    this.mostrarMensaje('Asistencia masiva guardada para la fecha seleccionada.');
   }
 
   seleccionarObraPlanillas(valor: string): void {
@@ -2287,42 +1606,6 @@ export class PanelComponent {
       delete siguientes[planillaId];
       return siguientes;
     });
-  }
-
-  seleccionarObraGastos(valor: string): void {
-    if (!valor) {
-      this.obraGastosSeleccionadaId.set(null);
-      return;
-    }
-    const obraId = Number(valor);
-    if (!Number.isFinite(obraId)) {
-      return;
-    }
-    this.obraGastosSeleccionadaId.set(obraId);
-  }
-
-  seleccionarObraIngresos(valor: string): void {
-    if (!valor) {
-      this.obraIngresosSeleccionadaId.set(null);
-      return;
-    }
-    const obraId = Number(valor);
-    if (!Number.isFinite(obraId)) {
-      return;
-    }
-    this.obraIngresosSeleccionadaId.set(obraId);
-  }
-
-  seleccionarObraReportes(valor: string): void {
-    if (!valor) {
-      this.obraReportesSeleccionadaId.set(null);
-      return;
-    }
-    const obraId = Number(valor);
-    if (!Number.isFinite(obraId)) {
-      return;
-    }
-    this.obraReportesSeleccionadaId.set(obraId);
   }
 
   generarPlanilla(): void {
@@ -2607,71 +1890,6 @@ export class PanelComponent {
     this.mostrarMensaje('PDF de planilla descargado.');
   }
 
-  exportarReporte(tipo: string): void {
-    const alcance = this.obraReportesSeleccionada()?.nombre ?? 'Todas las obras';
-    const resumen = this.progresoFinancieroReporte();
-    const filas: Array<Array<string | number>> = [
-      ['Reporte', tipo],
-      ['Alcance', alcance],
-      ['Generado', new Date().toLocaleString('es-PE')],
-      [],
-      ['Resumen financiero'],
-      ['Presupuesto', 'Ingresos', 'Gastos', 'Ganancia', 'Cobranza %', 'Ejecucion gasto %', 'Margen %'],
-      [resumen.presupuesto, resumen.ingresosRegistrados, resumen.gastosTotales, resumen.ganancia, resumen.cobranza, resumen.ejecucion, resumen.margen],
-      [],
-      ['Cuentas pendientes'],
-      ['Concepto', 'Monto', 'Detalle'],
-      ...this.cuentasPendientesReporte().map((cuenta) => [cuenta.titulo, cuenta.monto, cuenta.detalle]),
-      [],
-      ['Distribucion de gastos'],
-      ['Categoria', 'Monto', 'Porcentaje'],
-      ...this.categoriasGastoReporte().map((categoria) => [categoria.categoria, categoria.monto, `${categoria.porcentaje}%`]),
-      [],
-      ['Planillas'],
-      ['Periodo', 'Obra', 'Trabajadores', 'Total', 'Estado'],
-      ...this.planillasTablaReporte().map((planilla) => [planilla.periodo, planilla.obra, planilla.trabajadores, planilla.total, planilla.estado]),
-      [],
-      ['Comparativo de obras'],
-      ['Obra', 'Cliente', 'Presupuesto', 'Ingresos', 'Gastos', 'Planillas', 'Ganancia', 'Margen %', 'Estado'],
-      ...this.comparativoObrasReporte().map((obra) => [obra.obra, obra.cliente, obra.presupuesto, obra.ingresos, obra.gastos, obra.planillas, obra.ganancia, obra.margen, obra.estado]),
-    ];
-
-    this.descargarCsv(`reporte-${this.nombreArchivoReporte(alcance)}.csv`, filas);
-    this.mostrarMensaje(`Reporte de ${alcance} descargado.`);
-  }
-
-  private descargarCsv(nombre: string, filas: Array<Array<string | number>>): void {
-    const contenido = filas
-      .map((fila) => fila.map((celda) => `"${String(celda ?? '').replace(/"/g, '""')}"`).join(';'))
-      .join('\n');
-    const blob = new Blob([`\uFEFF${contenido}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = nombre;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    URL.revokeObjectURL(url);
-  }
-
-  private nombreArchivoReporte(texto: string): string {
-    return texto
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'general';
-  }
-
-  private claveMes(fecha: Date): string {
-    return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`;
-  }
-
-  private etiquetaMes(fecha: Date): string {
-    return ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][fecha.getMonth()];
-  }
-
   formatoMoneda(valor: number): string {
     return new Intl.NumberFormat('es-PE', {
       style: 'currency',
@@ -2696,20 +1914,6 @@ export class PanelComponent {
 
   anchoBarra(valor: number, maximo = 600000): string {
     return `${Math.min(100, (valor / maximo) * 100)}%`;
-  }
-
-  resumenDashboardPeriodo(): string {
-    return `Actualizado al ${new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'long', year: 'numeric' }).format(new Date())}`;
-  }
-
-  iconoAlerta(tipo: AlertaDashboard['tipo']): string {
-    const iconos: Record<AlertaDashboard['tipo'], string> = {
-      danger: 'alert-triangle',
-      warning: 'clock',
-      info: 'info',
-      success: 'check',
-    };
-    return iconos[tipo];
   }
 
   estadoObraEtiqueta(estado: string): string {
@@ -2791,279 +1995,13 @@ export class PanelComponent {
       'obras-trabajadores': 'Asignacion vigente de trabajadores a una o varias obras',
       'categorias-gasto': 'Categorias disponibles para registrar gastos',
       'tipos-ingreso': 'Tipos disponibles para registrar ingresos',
-      materiales: 'Control de stock, precios promedio y reposiciones por obra',
-      almacen: 'Resumen de almacenes, valorizacion de inventario y stock critico',
       gastos: 'Registro operativo de egresos, comprobantes y aprobaciones',
       ingresos: 'Seguimiento de valorizaciones, adelantos y pagos recibidos',
-      maquinaria: 'Disponibilidad, uso, responsables y mantenimiento programado',
-      documentos: 'Expedientes tecnicos, contratos, planos y actas por obra',
       reportes: 'Informes ejecutivos listos para exportar y compartir',
       usuarios: 'Administracion de perfiles, permisos y accesos operativos',
       configuracion: 'Parametros generales del sistema y reglas de operacion',
     };
     return descripciones[this.vista()] ?? 'Gestion integral de obra';
-  }
-
-  accionVista(): string {
-    const acciones: Partial<Record<Vista, string>> = {
-      mantenedor: '+ Nuevo registro',
-      trabajadores: '+ Nuevo trabajador',
-      cargos: '+ Nuevo cargo',
-      clientes: '+ Nuevo cliente',
-      'categorias-gasto': '+ Nueva categoria',
-      'tipos-ingreso': '+ Nuevo tipo',
-      materiales: '+ Registrar compra',
-      almacen: '+ Movimiento',
-      gastos: '+ Nuevo gasto',
-      ingresos: '+ Nuevo ingreso',
-      maquinaria: '+ Asignar equipo',
-      documentos: '+ Subir documento',
-      reportes: 'Exportar reporte',
-      usuarios: '+ Nuevo usuario',
-      configuracion: 'Guardar cambios',
-    };
-    return acciones[this.vista()] ?? 'Accion principal';
-  }
-
-  ejecutarAccionVista(): void {
-    const vista = this.vista();
-    if (vista === 'trabajadores') {
-      this.abrirModal('trabajador');
-      return;
-    }
-    if (vista === 'cargos') {
-      this.abrirModal('cargo');
-      return;
-    }
-    if (vista === 'clientes') {
-      this.abrirModal('cliente');
-      return;
-    }
-    if (vista === 'categorias-gasto') {
-      this.abrirModal('categoria-gasto');
-      return;
-    }
-    if (vista === 'tipos-ingreso') {
-      this.abrirModal('tipo-ingreso');
-      return;
-    }
-    if (vista === 'materiales' || vista === 'almacen') {
-      this.abrirModal('compra');
-      return;
-    }
-    if (vista === 'gastos') {
-      this.abrirModal('gasto');
-      return;
-    }
-    if (vista === 'ingresos') {
-      this.abrirModal('ingreso');
-      return;
-    }
-    this.exportarReporte(this.etiquetaVista());
-  }
-
-  metricasVista(): MetricaModulo[] {
-    const resumen = this.datos.resumen();
-    const materiales = this.datos.materiales();
-    const gastos = this.datos.gastos();
-    const ingresos = this.datos.ingresos();
-    const maquinaria = this.datos.maquinaria();
-
-    switch (this.vista()) {
-      case 'materiales':
-        return [
-          { icono: 'M', tono: 'blue', valor: `${materiales.length}`, etiqueta: 'Materiales activos', detalle: 'Catalogo valorizado' },
-          { icono: '!', tono: 'red', valor: `${resumen.stockBajo}`, etiqueta: 'Stock bajo', detalle: 'Requiere reposicion' },
-          { icono: 'S/', tono: 'green', valor: this.formatoMillones(materiales.reduce((total, item) => total + item.stock * item.precioPromedio, 0)), etiqueta: 'Valor en stock', detalle: 'Costo promedio' },
-          { icono: 'OC', tono: 'orange', valor: '3', etiqueta: 'Compras abiertas', detalle: 'En revision' },
-        ];
-      case 'almacen':
-        return [
-          { icono: 'A', tono: 'blue', valor: '4', etiqueta: 'Almacenes', detalle: 'Central y obras' },
-          { icono: 'SKU', tono: 'violet', valor: `${materiales.length}`, etiqueta: 'Items controlados', detalle: 'Inventario actualizado' },
-          { icono: '!', tono: 'red', valor: `${resumen.stockBajo}`, etiqueta: 'Alertas de stock', detalle: 'Minimos superados' },
-          { icono: 'S/', tono: 'green', valor: this.formatoMillones(materiales.reduce((total, item) => total + item.stock * item.precioPromedio, 0)), etiqueta: 'Valorizacion', detalle: 'Costo inventario' },
-        ];
-      case 'gastos':
-        return [
-          { icono: 'G', tono: 'orange', valor: this.formatoMillones(resumen.gastos), etiqueta: 'Gastos acumulados', detalle: 'Todas las obras' },
-          { icono: 'P', tono: 'red', valor: `${gastos.filter((gasto) => gasto.estado === 'pendiente').length}`, etiqueta: 'Pendientes', detalle: 'Por aprobar' },
-          { icono: 'C', tono: 'blue', valor: `${gastos.length}`, etiqueta: 'Comprobantes', detalle: 'Registrados' },
-          { icono: '%', tono: 'cyan', valor: '47%', etiqueta: 'Del presupuesto', detalle: 'Ejecucion financiera' },
-        ];
-      case 'ingresos':
-        return [
-          { icono: 'I', tono: 'green', valor: this.formatoMillones(resumen.ingresos), etiqueta: 'Ingresos recibidos', detalle: 'Cobrados y conciliados' },
-          { icono: 'P', tono: 'orange', valor: `${ingresos.filter((ingreso) => ingreso.estado === 'pendiente').length}`, etiqueta: 'Pendientes', detalle: 'Por cobrar' },
-          { icono: 'V', tono: 'blue', valor: `${ingresos.length}`, etiqueta: 'Valorizaciones', detalle: 'Registradas' },
-          { icono: '%', tono: 'mint', valor: '49%', etiqueta: 'Del contrato', detalle: 'Avance de cobranza' },
-        ];
-      case 'maquinaria':
-        return [
-          { icono: 'EQ', tono: 'blue', valor: `${maquinaria.length}`, etiqueta: 'Equipos', detalle: 'Registrados' },
-          { icono: 'U', tono: 'green', valor: `${maquinaria.filter((item) => item.estado === 'en_uso').length}`, etiqueta: 'En uso', detalle: 'Asignados a obra' },
-          { icono: 'M', tono: 'orange', valor: '1', etiqueta: 'Mantenimientos', detalle: 'Proximos 30 dias' },
-          { icono: 'H', tono: 'violet', valor: `${maquinaria.reduce((total, item) => total + item.horasUso, 0)}`, etiqueta: 'Horas acumuladas', detalle: 'Control operativo' },
-        ];
-      case 'documentos':
-        return [
-          { icono: 'D', tono: 'blue', valor: '36', etiqueta: 'Documentos', detalle: 'Expediente digital' },
-          { icono: 'P', tono: 'orange', valor: '5', etiqueta: 'Pendientes', detalle: 'Por firma o carga' },
-          { icono: 'V', tono: 'green', valor: '28', etiqueta: 'Vigentes', detalle: 'Controlados' },
-          { icono: 'E', tono: 'cyan', valor: '3', etiqueta: 'En revision', detalle: 'Area tecnica' },
-        ];
-      case 'rentabilidad':
-        return [
-          { icono: 'S/', tono: 'green', valor: 'S/ 2.4M', etiqueta: 'Ganancia actual', detalle: 'Margen 14.5%' },
-          { icono: '%', tono: 'cyan', valor: '60.2%', etiqueta: 'Avance promedio', detalle: 'Todas las obras' },
-          { icono: 'C', tono: 'orange', valor: 'S/ 5.8M', etiqueta: 'Cuentas por cobrar', detalle: '2 vencidas' },
-          { icono: 'P', tono: 'red', valor: 'S/ 1.2M', etiqueta: 'Cuentas por pagar', detalle: '3 pendientes' },
-        ];
-      case 'reportes':
-        return [
-          { icono: 'R', tono: 'blue', valor: '12', etiqueta: 'Reportes', detalle: 'Plantillas activas' },
-          { icono: 'PDF', tono: 'red', valor: '8', etiqueta: 'Exportados', detalle: 'Este mes' },
-          { icono: 'BI', tono: 'green', valor: '4', etiqueta: 'Tableros', detalle: 'Indicadores clave' },
-          { icono: 'S', tono: 'orange', valor: '6', etiqueta: 'Programados', detalle: 'Envio automatico' },
-        ];
-      case 'usuarios':
-        return [
-          { icono: 'U', tono: 'blue', valor: '9', etiqueta: 'Usuarios', detalle: 'Activos' },
-          { icono: 'R', tono: 'violet', valor: '5', etiqueta: 'Roles', detalle: 'Perfiles operativos' },
-          { icono: 'P', tono: 'green', valor: '42', etiqueta: 'Permisos', detalle: 'Configurados' },
-          { icono: '2FA', tono: 'orange', valor: '7', etiqueta: 'Con doble factor', detalle: 'Seguridad activa' },
-        ];
-      case 'configuracion':
-        return [
-          { icono: 'C', tono: 'blue', valor: '18', etiqueta: 'Parametros', detalle: 'Sistema' },
-          { icono: 'S', tono: 'green', valor: '100%', etiqueta: 'Sincronizacion', detalle: 'Servicios activos' },
-          { icono: 'M', tono: 'orange', valor: '4', etiqueta: 'Modulos', detalle: 'Con reglas propias' },
-          { icono: 'A', tono: 'violet', valor: '24h', etiqueta: 'Auditoria', detalle: 'Retencion diaria' },
-        ];
-      default:
-        return [];
-    }
-  }
-
-  columnasVista(): string[] {
-    const columnas: Partial<Record<Vista, string[]>> = {
-      materiales: ['Codigo', 'Material', 'Categoria', 'Stock', 'Minimo', 'Almacen', 'Estado'],
-      almacen: ['Almacen', 'Responsable', 'Materiales', 'Valor stock', 'Stock bajo', 'Estado'],
-      gastos: ['Fecha', 'Obra', 'Categoria', 'Descripcion', 'Responsable', 'Monto', 'Estado'],
-      ingresos: ['Fecha', 'Cliente', 'Tipo', 'Obra', 'Monto', 'Estado'],
-      maquinaria: ['Codigo', 'Equipo', 'Tipo', 'Obra', 'Responsable', 'Horas', 'Mantenimiento', 'Estado'],
-      documentos: ['Documento', 'Obra', 'Tipo', 'Responsable', 'Actualizado', 'Estado'],
-      rentabilidad: ['Obra', 'Presupuesto', 'Ingresos', 'Gastos', 'Ganancia', 'Margen', 'Estado'],
-      reportes: ['Reporte', 'Periodo', 'Responsable', 'Ultima generacion', 'Formato', 'Estado'],
-      usuarios: ['Usuario', 'Rol', 'Correo', 'Obra', 'Estado'],
-      configuracion: ['Parametro', 'Modulo', 'Valor', 'Responsable', 'Estado'],
-    };
-    return columnas[this.vista()] ?? ['Codigo', 'Descripcion', 'Responsable', 'Estado'];
-  }
-
-  filasVista(): FilaModulo[] {
-    switch (this.vista()) {
-      case 'materiales':
-        return this.datos.materiales().map((material) => ({
-          Codigo: material.codigo,
-          Material: material.nombre,
-          Categoria: material.categoria,
-          Stock: `${material.stock} ${material.unidad}`,
-          Minimo: `${material.stockMin} ${material.unidad}`,
-          Almacen: material.almacen,
-          Estado: material.stock <= material.stockMin ? 'bajo' : 'disponible',
-        }));
-      case 'almacen':
-        return [
-          { Almacen: 'Almacen central', Responsable: 'Rosa Elena Chavez', Materiales: 46, 'Valor stock': 'S/ 486,500', 'Stock bajo': 1, Estado: 'activo' },
-          { Almacen: 'Obra Las Torres', Responsable: 'Juan Carlos Flores', Materiales: 31, 'Valor stock': 'S/ 312,800', 'Stock bajo': 0, Estado: 'activo' },
-          { Almacen: 'Obra Plaza Norte', Responsable: 'Ana Quispe', Materiales: 38, 'Valor stock': 'S/ 529,300', 'Stock bajo': 2, Estado: 'activo' },
-          { Almacen: 'Planta Textil Andina', Responsable: 'Maria Torres', Materiales: 19, 'Valor stock': 'S/ 184,900', 'Stock bajo': 0, Estado: 'activo' },
-        ];
-      case 'gastos':
-        return this.gastosFiltrados().map((gasto) => ({
-          Fecha: gasto.fecha,
-          Obra: this.datos.nombreObra(gasto.obraId),
-          Categoria: gasto.categoria,
-          Descripcion: gasto.descripcion,
-          Monto: this.formatoMoneda(gasto.monto),
-          Estado: gasto.estado,
-        }));
-      case 'ingresos':
-        return this.datos.ingresos().map((ingreso) => ({
-          Fecha: ingreso.fecha,
-          Cliente: ingreso.cliente,
-          Tipo: ingreso.tipo,
-          Obra: this.datos.nombreObra(ingreso.obraId),
-          Monto: this.formatoMoneda(ingreso.monto),
-          Estado: ingreso.estado,
-        }));
-      case 'maquinaria':
-        return this.datos.maquinaria().map((equipo) => ({
-          Codigo: equipo.codigo,
-          Equipo: equipo.nombre,
-          Tipo: equipo.tipo,
-          Obra: this.datos.nombreObra(equipo.obraId),
-          Responsable: equipo.responsable,
-          Horas: equipo.horasUso,
-          Mantenimiento: equipo.mantenimiento,
-          Estado: equipo.estado,
-        }));
-      case 'documentos':
-        return [
-          { Documento: 'Contrato principal - Las Torres', Obra: 'Edificio Residencial Las Torres', Tipo: 'Contrato', Responsable: 'Ing. Carlos Mendoza', Actualizado: '2024-11-21', Estado: 'vigente' },
-          { Documento: 'Plano estructural E-214', Obra: 'Centro Comercial Plaza Norte', Tipo: 'Plano', Responsable: 'Ing. Ana Quispe', Actualizado: '2024-11-18', Estado: 'pendiente' },
-          { Documento: 'Acta de valorizacion noviembre', Obra: 'Edificio Residencial Las Torres', Tipo: 'Acta', Responsable: 'Administracion', Actualizado: '2024-11-22', Estado: 'aprobado' },
-          { Documento: 'Informe de seguridad semanal', Obra: 'Planta Industrial Textil Andina', Tipo: 'Informe', Responsable: 'Maria Torres', Actualizado: '2024-11-20', Estado: 'publicado' },
-        ];
-      case 'rentabilidad':
-        return this.datos.obras().map((obra) => {
-          const ganancia = this.gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto);
-          const baseMargen = obra.presupuesto + obra.ingresos;
-          const margen = baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0;
-          return {
-            Obra: obra.nombre,
-            Presupuesto: this.formatoMoneda(obra.presupuesto),
-            Ingresos: this.formatoMoneda(obra.ingresos),
-            Gastos: this.formatoMoneda(obra.gastos),
-            Ganancia: this.formatoMoneda(ganancia),
-            Margen: `${margen}%`,
-            Estado: obra.estado,
-          };
-        });
-      case 'reportes':
-        return [
-          { Reporte: 'Resumen ejecutivo mensual', Periodo: 'Noviembre 2024', Responsable: 'Gerencia', 'Ultima generacion': '2024-11-22 08:30', Formato: 'PDF', Estado: 'publicado' },
-          { Reporte: 'Rentabilidad por obra', Periodo: 'Ultimos 6 meses', Responsable: 'Finanzas', 'Ultima generacion': '2024-11-21 17:10', Formato: 'XLSX', Estado: 'vigente' },
-          { Reporte: 'Asistencia y horas extras', Periodo: 'Semana 2', Responsable: 'RR.HH.', 'Ultima generacion': '2024-11-22 06:45', Formato: 'PDF', Estado: 'aprobado' },
-          { Reporte: 'Stock critico de materiales', Periodo: 'Diario', Responsable: 'Almacen', 'Ultima generacion': '2024-11-22 07:15', Formato: 'PDF', Estado: 'pendiente' },
-        ];
-      case 'usuarios':
-        return [
-          { Usuario: 'Ing. Carlos Mendoza', Rol: 'Administrador', Correo: 'carlos.mendoza@constructcontrol.pe', Obra: 'Todas las obras', Estado: 'activo' },
-          { Usuario: 'Ing. Ana Quispe', Rol: 'Residente de obra', Correo: 'ana.quispe@constructcontrol.pe', Obra: 'Plaza Norte', Estado: 'activo' },
-          { Usuario: 'Rosa Elena Chavez', Rol: 'Almacen', Correo: 'rosa.chavez@constructcontrol.pe', Obra: 'Almacen central', Estado: 'activo' },
-          { Usuario: 'Valeria Paredes', Rol: 'Finanzas', Correo: 'valeria.paredes@constructcontrol.pe', Obra: 'Todas las obras', Estado: 'activo' },
-        ];
-      case 'configuracion':
-        return [
-          { Parametro: 'Moneda base', Modulo: 'Finanzas', Valor: 'PEN - Sol peruano', Responsable: 'Administrador', Estado: 'sincronizado' },
-          { Parametro: 'Jornada laboral', Modulo: 'Asistencia', Valor: '07:30 a 17:00', Responsable: 'RR.HH.', Estado: 'vigente' },
-          { Parametro: 'Alerta stock minimo', Modulo: 'Almacen', Valor: 'Notificar al 100% del minimo', Responsable: 'Almacen', Estado: 'activo' },
-          { Parametro: 'Aprobacion de gastos', Modulo: 'Gastos', Valor: 'Mayor a S/ 5,000', Responsable: 'Finanzas', Estado: 'activo' },
-        ];
-      default:
-        return [];
-    }
-  }
-
-  valorFila(fila: FilaModulo, columna: string): string | number {
-    return fila[columna] ?? '';
-  }
-
-  anchoPorcentajeModulo(valor: string | number): number {
-    const numero = Number(String(valor).replace('%', ''));
-    return Number.isFinite(numero) ? Math.max(0, Math.min(100, numero)) : 0;
   }
 
   advertenciaCampo(formulario: FormGroup, nombre: string, tipo: 'campo' | 'select' = 'campo'): string {
@@ -3280,7 +2218,7 @@ export class PanelComponent {
     return control.invalid && (control.touched || control.dirty);
   }
 
-  private mostrarMensaje(texto: string): void {
+  mostrarMensaje(texto: string): void {
     this.mensaje.set(texto);
     window.setTimeout(() => this.mensaje.set(''), 2800);
   }

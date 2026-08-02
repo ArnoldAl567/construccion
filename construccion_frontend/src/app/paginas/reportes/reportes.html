@@ -1,0 +1,202 @@
+<section class="page-heading">
+  <div><h1>Centro de reportes</h1><p>{{ obraReportesSeleccionada() ? 'Análisis financiero y operativo de ' + obraReportesSeleccionada()!.nombre : 'Análisis financiero y operativo de todas las obras' }}</p></div>
+  <div class="heading-actions">
+    <button type="button" class="pdf-button" (click)="exportarReportePdf()">Exportar PDF</button>
+    <button type="button" class="excel-button" (click)="exportarReporteExcel()">Exportar Excel</button>
+  </div>
+</section>
+<section class="filter-bar report-work-filter report-filter-grid">
+  <label>Obra
+    <select [value]="obraReportesSeleccionadaId() ?? ''" (change)="seleccionarObraReportes($any($event.target).value)">
+      <option value="">Todas las obras</option>
+      @for (obra of datos.obras(); track obra.id) {
+        <option [value]="obra.id">{{ obra.nombre }}</option>
+      }
+    </select>
+  </label>
+  <label>Fecha de inicio
+    <input type="date" [value]="fechaInicioReporte()" (change)="actualizarFechaInicioReporte($any($event.target).value)" />
+  </label>
+  <label>Fecha fin
+    <input type="date" [value]="fechaFinReporte()" [min]="fechaInicioReporte()" (change)="actualizarFechaFinReporte($any($event.target).value)" />
+  </label>
+  <button type="button" class="ghost-button report-clear-button" (click)="limpiarFiltrosReporte()">Limpiar filtros</button>
+</section>
+<section class="module-stat-grid four">
+  <article><strong>{{ formatoMillones(progresoFinancieroReporte().presupuesto) }}</strong><span>Presupuesto {{ obraReportesSeleccionada() ? 'de la obra' : 'total' }}</span></article>
+  <article><strong class="green-text">{{ formatoMillones(progresoFinancieroReporte().ingresosRegistrados) }}</strong><span>Ingresos registrados</span></article>
+  <article><strong class="orange-text">{{ formatoMillones(progresoFinancieroReporte().gastosTotales) }}</strong><span>Gastos acumulados</span></article>
+  <article><strong [class.red-text]="progresoFinancieroReporte().ganancia < 0" [class.green-text]="progresoFinancieroReporte().ganancia >= 0">{{ formatoMillones(progresoFinancieroReporte().ganancia) }}</strong><span>Ganancia actual</span></article>
+</section>
+<section class="charts-row dashboard-chart-row report-analytics-row">
+  <article class="panel chart-panel dashboard-line-panel">
+    <header>
+      <div><h2>Flujo de caja mensual real</h2><small>Solo movimientos pagados</small></div>
+      <div class="chart-legend"><span class="income-dot"></span>Ingresos <span class="expense-dot"></span>Egresos</div>
+    </header>
+    <div class="figma-line-chart">
+      <svg viewBox="0 0 880 238" role="img" aria-label="Grafica de ingresos frente a gastos">
+        <g class="grid-lines">
+          <path d="M58 24H858M58 72H858M58 120H858M58 168H858M58 216H858" />
+          <path d="M58 24V216M218 24V216M378 24V216M538 24V216M698 24V216M858 24V216" />
+        </g>
+        <g class="axis-labels">
+          <text x="5" y="28">{{ graficoIngresosGastosReporte().maximo }}</text>
+          <text x="20" y="220">S/ 0</text>
+          @for (punto of graficoIngresosGastosReporte().etiquetas; track punto.etiqueta) {
+            <text [attr.x]="punto.x" y="234">{{ punto.etiqueta }}</text>
+          }
+        </g>
+        <polyline class="income-stroke" [attr.points]="graficoIngresosGastosReporte().ingresos" />
+        <polyline class="expense-stroke" [attr.points]="graficoIngresosGastosReporte().gastos" />
+      </svg>
+    </div>
+  </article>
+
+  <article class="panel dashboard-bar-panel profitability-panel">
+    <header><h2>Comparativo de rentabilidad (%)</h2></header>
+    <div class="profitability-bars">
+      @for (obra of rentabilidadObrasReporte(); track obra.nombre) {
+        <div>
+          <span>{{ obra.nombre }}</span>
+          <i><b [class.negative-bar]="obra.negativa" [style.width.%]="obra.ancho"></b></i>
+          <strong [class.red-text]="obra.negativa">{{ obra.margen }}%</strong>
+        </div>
+      } @empty {
+        <p class="empty-row">No hay obras para calcular rentabilidad.</p>
+      }
+    </div>
+  </article>
+</section>
+<section class="charts-row dashboard-chart-row report-analytics-row">
+  <article class="panel dashboard-bar-panel">
+    <header><h2>Gastos por categoría</h2></header>
+    <div class="profitability-bars">
+      @for (categoria of categoriasGastoReporte(); track categoria.categoria) {
+        <div>
+          <span>{{ categoria.categoria }}</span>
+          <i><b [style.width.%]="categoria.porcentaje"></b></i>
+          <strong>{{ categoria.porcentaje }}%</strong>
+        </div>
+      } @empty {
+        <p class="empty-row">No hay gastos registrados.</p>
+      }
+    </div>
+  </article>
+  <article class="panel collection-progress">
+    <header><div><h2>Lectura ejecutiva</h2><small>Resumen para tomar decisiones</small></div></header>
+    <div class="dashboard-progress-list">
+      <div><span>Cobranza</span><strong>{{ progresoFinancieroReporte().cobranza }}%</strong><div class="wide-progress"><span [style.width.%]="progresoFinancieroReporte().cobranza"></span></div></div>
+      <div><span>Ejecucion de gasto</span><strong>{{ progresoFinancieroReporte().ejecucion }}%</strong><div class="wide-progress"><span [style.width.%]="progresoFinancieroReporte().ejecucion"></span></div></div>
+      <div><span>Margen</span><strong [class.red-text]="progresoFinancieroReporte().margen < 0" [class.green-text]="progresoFinancieroReporte().margen >= 0">{{ progresoFinancieroReporte().margen }}%</strong><small>{{ formatoMoneda(progresoFinancieroReporte().ganancia) }}</small></div>
+    </div>
+  </article>
+</section>
+<section class="charts-row dashboard-chart-row report-analytics-row">
+  <article class="panel table-panel report-table-panel">
+    <header><h2>Planillas por obra</h2><span>{{ planillasTablaReporte().length }} semanas</span></header>
+    <table>
+      <thead><tr><th>Periodo</th><th>Obra</th><th>Trabajadores</th><th>Total</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (planilla of planillasTablaReporte(); track planilla.periodo + planilla.obra) {
+          <tr [class.muted-report-row]="planilla.vacia">
+            <td><strong>{{ planilla.periodo }}</strong></td>
+            <td>{{ planilla.obra }}</td>
+            <td>{{ planilla.trabajadores }}</td>
+            <td class="money">{{ formatoMoneda(planilla.total) }}</td>
+            <td><span class="status" [class.pagado]="planilla.estado === 'Pagada'" [class.pendiente]="planilla.estado !== 'Pagada'">{{ planilla.estado }}</span></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="empty-row">No hay planillas registradas para el alcance seleccionado.</td></tr>
+        }
+      </tbody>
+    </table>
+  </article>
+  <article class="panel report-pending-panel">
+    <header><h2>Cuentas pendientes</h2></header>
+    <div class="report-pending-list">
+      @for (cuenta of cuentasPendientesReporte(); track cuenta.titulo) {
+        <article>
+          <span>{{ cuenta.titulo }}</span>
+          <strong [class.red-text]="cuenta.tono === 'red'" [class.orange-text]="cuenta.tono === 'orange'" [class.blue-text]="cuenta.tono === 'blue'">{{ formatoMoneda(cuenta.monto) }}</strong>
+          <small>{{ cuenta.detalle }}</small>
+        </article>
+      }
+    </div>
+  </article>
+</section>
+<article class="panel table-panel report-table-panel">
+  <header><h2>Presupuesto frente a costos por obra</h2><span>{{ comparativoObrasReporte().length }} obras</span></header>
+  <table>
+    <thead><tr><th>Obra</th><th>Presupuesto</th><th>Ingresos</th><th>Gastos</th><th>Planillas</th><th>Costos totales</th><th>Ganancia</th><th>Margen</th></tr></thead>
+    <tbody>
+      @for (obra of comparativoObrasReporte(); track obra.obra) {
+        <tr>
+          <td><strong>{{ obra.obra }}</strong></td>
+          <td>{{ formatoMoneda(obra.presupuesto) }}</td>
+          <td class="money">{{ formatoMoneda(obra.ingresos) }}</td>
+          <td>{{ formatoMoneda(obra.gastos) }}</td>
+          <td>{{ formatoMoneda(obra.planillas) }}</td>
+          <td>{{ formatoMoneda(obra.costosTotales) }}</td>
+          <td class="money" [class.negative]="obra.ganancia < 0">{{ formatoMoneda(obra.ganancia) }}</td>
+          <td [class.red-text]="obra.margen < 0" [class.green-text]="obra.margen >= 0">{{ obra.margen }}%</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="8" class="empty-row">No hay obras para comparar.</td></tr>
+      }
+    </tbody>
+  </table>
+</article>
+<article class="panel table-panel report-table-panel">
+  <header><h2>Trabajadores con mayor participación</h2><span>Ordenado por apariciones en planillas</span></header>
+  <table>
+    <thead><tr><th>Trabajador</th><th>Cargo</th><th>Planillas</th><th>Días</th><th>H. extras</th><th>Total</th><th>Obras</th></tr></thead>
+    <tbody>
+      @for (trabajador of participacionTrabajadoresReporte(); track trabajador.id) {
+        <tr>
+          <td><strong>{{ trabajador.trabajador }}</strong></td>
+          <td>{{ trabajador.cargo }}</td>
+          <td>{{ trabajador.planillas }}</td>
+          <td>{{ trabajador.dias }}</td>
+          <td>{{ trabajador.horasExtras }}</td>
+          <td class="money">{{ formatoMoneda(trabajador.total) }}</td>
+          <td>{{ trabajador.obras }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="7" class="empty-row">No hay participación registrada en el periodo.</td></tr>
+      }
+    </tbody>
+  </table>
+</article>
+<article class="panel table-panel report-table-panel">
+  <header><h2>Ingresos y gastos pendientes por antigüedad</h2><span>{{ antiguedadPendientesReporte().length }} pendientes</span></header>
+  <table>
+    <thead><tr><th>Tipo</th><th>Obra</th><th>Concepto</th><th>Fecha</th><th>Antigüedad</th><th>Tramo</th><th>Monto</th></tr></thead>
+    <tbody>
+      @for (pendiente of antiguedadPendientesReporte(); track pendiente.tipo + pendiente.obra + pendiente.concepto + pendiente.fecha) {
+        <tr>
+          <td><span class="status pendiente">{{ pendiente.tipo }}</span></td>
+          <td>{{ pendiente.obra }}</td>
+          <td>{{ pendiente.concepto }}</td>
+          <td>{{ pendiente.fecha }}</td>
+          <td [class.red-text]="pendiente.dias > 30">{{ pendiente.dias }} días</td>
+          <td>{{ pendiente.tramo }}</td>
+          <td class="money">{{ formatoMoneda(pendiente.monto) }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="7" class="empty-row">No hay movimientos pendientes.</td></tr>
+      }
+    </tbody>
+  </table>
+</article>
+<article class="panel build-alert-panel report-alert-panel">
+  <header><h2>Alertas calculadas desde datos reales</h2><span class="new-pill">{{ alertasReportes().length }}</span></header>
+  @for (alerta of alertasReportes(); track alerta.texto) {
+    <div class="alert-line" [ngClass]="alerta.tipo">
+      <span></span>
+      <div><p>{{ alerta.texto }}</p><small>{{ alerta.tiempo }}</small></div>
+    </div>
+  } @empty {
+    <p class="empty-row">No hay alertas para los filtros seleccionados.</p>
+  }
+</article>

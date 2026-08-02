@@ -4,7 +4,6 @@ import { Observable, catchError, finalize, forkJoin, map, of, tap } from 'rxjs';
 import { API_URL } from '../configuracion/api.config';
 import {
   AlertaSistema,
-  Asistencia,
   Cargo,
   CategoriaGasto,
   Cliente,
@@ -16,8 +15,6 @@ import {
   DatosTrabajador,
   Gasto,
   Ingreso,
-  Maquinaria,
-  Material,
   NuevaPlanilla,
   Obra,
   Planilla,
@@ -25,6 +22,7 @@ import {
   PuntoGrafico,
   Trabajador,
   TipoIngreso,
+  UsuarioSistema,
 } from '../modelos/construccion.model';
 
 interface RespuestaApi<T> {
@@ -44,9 +42,40 @@ interface ResumenDashboard {
   ganancia: number;
   margen: number;
   trabajadoresActivos: number;
-  stockBajo: number;
   avance: number;
 }
+
+export type VistaDatos =
+  | 'dashboard'
+  | 'obras'
+  | 'trabajadores'
+  | 'cargos'
+  | 'clientes'
+  | 'obras-clientes'
+  | 'obras-trabajadores'
+  | 'categorias-gasto'
+  | 'tipos-ingreso'
+  | 'planillas'
+  | 'gastos'
+  | 'ingresos'
+  | 'reportes'
+  | 'usuarios'
+  | 'configuracion';
+
+type RecursoDatos =
+  | 'resumen'
+  | 'obras'
+  | 'trabajadores'
+  | 'cargos'
+  | 'clientes'
+  | 'categorias-gasto'
+  | 'tipos-ingreso'
+  | 'gastos'
+  | 'ingresos'
+  | 'alertas'
+  | 'planillas'
+  | 'graficos'
+  | 'usuarios';
 
 interface ResultadoCarga {
   recurso: string;
@@ -65,18 +94,17 @@ export class DatosConstruccionService {
   readonly clientes = signal<Cliente[]>([]);
   readonly categoriasGasto = signal<CategoriaGasto[]>([]);
   readonly tiposIngreso = signal<TipoIngreso[]>([]);
-  readonly materiales = signal<Material[]>([]);
   readonly gastos = signal<Gasto[]>([]);
   readonly ingresos = signal<Ingreso[]>([]);
-  readonly maquinaria = signal<Maquinaria[]>([]);
   readonly alertas = signal<AlertaSistema[]>([]);
-  readonly asistencias = signal<Asistencia[]>([]);
   readonly planillas = signal<Planilla[]>([]);
   readonly ingresosGastos = signal<PuntoGrafico[]>([]);
+  readonly usuarios = signal<UsuarioSistema[]>([]);
   readonly cargando = signal(false);
   readonly error = signal('');
 
   private readonly resumenApi = signal<ResumenDashboard | null>(null);
+  private ultimaVista: VistaDatos = 'dashboard';
 
   readonly resumen = computed(() => {
     const api = this.resumenApi();
@@ -104,31 +132,29 @@ export class DatosConstruccionService {
       ganancia,
       margen: baseMargen ? (ganancia / baseMargen) * 100 : 0,
       trabajadoresActivos: this.trabajadores().filter((trabajador) => trabajador.estado === 'activo').length,
-      stockBajo: this.materiales().filter((material) => material.stock <= material.stockMin).length,
       avance,
     };
   });
 
   cargarDatos(): void {
+    this.cargarVista(this.ultimaVista);
+  }
+
+  cargarVista(vista: VistaDatos): void {
+    this.ultimaVista = vista;
+    this.cargarRecursos(this.recursosPorVista(vista));
+  }
+
+  private cargarRecursos(recursos: RecursoDatos[]): void {
+    if (!recursos.length) {
+      this.cargando.set(false);
+      this.error.set('');
+      return;
+    }
+
     this.cargando.set(true);
 
-    forkJoin([
-      this.cargarRecurso('resumen', 'dashboard/resumen', (datos: ResumenDashboard) => this.resumenApi.set(datos)),
-      this.cargarRecurso('obras', 'obras', (datos: Obra[]) => this.obras.set(datos)),
-      this.cargarRecurso('trabajadores', 'trabajadores', (datos: Trabajador[]) => this.trabajadores.set(datos)),
-      this.cargarRecurso('cargos', 'cargos', (datos: Cargo[]) => this.cargos.set(datos)),
-      this.cargarRecurso('clientes', 'clientes', (datos: Cliente[]) => this.clientes.set(datos)),
-      this.cargarRecurso('categorías de gasto', 'categorias-gasto', (datos: CategoriaGasto[]) => this.categoriasGasto.set(datos)),
-      this.cargarRecurso('tipos de ingreso', 'tipos-ingreso', (datos: TipoIngreso[]) => this.tiposIngreso.set(datos)),
-      this.cargarRecurso('materiales', 'materiales', (datos: Material[]) => this.materiales.set(datos)),
-      this.cargarRecurso('gastos', 'gastos', (datos: Gasto[]) => this.gastos.set(datos)),
-      this.cargarRecurso('ingresos', 'ingresos', (datos: Ingreso[]) => this.ingresos.set(datos)),
-      this.cargarRecurso('maquinarias', 'maquinarias', (datos: Maquinaria[]) => this.maquinaria.set(datos)),
-      this.cargarRecurso('alertas', 'alertas', (datos: AlertaSistema[]) => this.alertas.set(datos)),
-      this.cargarRecurso('asistencias', 'asistencias', (datos: Asistencia[]) => this.asistencias.set(datos)),
-      this.cargarRecurso('planillas', 'planillas', (datos: Planilla[]) => this.planillas.set(datos)),
-      this.cargarRecurso('gráficos', 'graficos/ingresos-gastos', (datos: PuntoGrafico[]) => this.ingresosGastos.set(datos)),
-    ])
+    forkJoin(recursos.map((recurso) => this.solicitudRecurso(recurso)))
       .pipe(finalize(() => this.cargando.set(false)))
       .subscribe((resultados) => {
         const recursosConError = resultados
@@ -145,6 +171,59 @@ export class DatosConstruccionService {
           + 'Se conservan los últimos datos válidos disponibles.',
         );
       });
+  }
+
+  private recursosPorVista(vista: VistaDatos): RecursoDatos[] {
+    const recursos: Record<VistaDatos, RecursoDatos[]> = {
+      dashboard: ['resumen', 'obras', 'trabajadores', 'gastos', 'ingresos', 'planillas', 'alertas', 'graficos'],
+      obras: ['obras', 'clientes', 'planillas', 'gastos', 'ingresos'],
+      trabajadores: ['trabajadores', 'cargos'],
+      cargos: ['cargos'],
+      clientes: ['clientes'],
+      'obras-clientes': ['obras', 'clientes'],
+      'obras-trabajadores': ['obras', 'trabajadores', 'cargos'],
+      'categorias-gasto': ['categorias-gasto'],
+      'tipos-ingreso': ['tipos-ingreso'],
+      planillas: ['obras', 'planillas', 'trabajadores', 'cargos'],
+      gastos: ['obras', 'gastos', 'categorias-gasto'],
+      ingresos: ['obras', 'ingresos', 'clientes', 'tipos-ingreso'],
+      reportes: ['obras', 'gastos', 'ingresos', 'planillas', 'categorias-gasto'],
+      usuarios: ['usuarios'],
+      configuracion: [],
+    };
+
+    return recursos[vista];
+  }
+
+  private solicitudRecurso(recurso: RecursoDatos): Observable<ResultadoCarga> {
+    switch (recurso) {
+      case 'resumen':
+        return this.cargarRecurso('resumen', 'dashboard/resumen', (datos: ResumenDashboard) => this.resumenApi.set(datos));
+      case 'obras':
+        return this.cargarRecurso('obras', 'obras', (datos: Obra[]) => this.obras.set(datos));
+      case 'trabajadores':
+        return this.cargarRecurso('trabajadores', 'trabajadores', (datos: Trabajador[]) => this.trabajadores.set(datos));
+      case 'cargos':
+        return this.cargarRecurso('cargos', 'cargos', (datos: Cargo[]) => this.cargos.set(datos));
+      case 'clientes':
+        return this.cargarRecurso('clientes', 'clientes', (datos: Cliente[]) => this.clientes.set(datos));
+      case 'categorias-gasto':
+        return this.cargarRecurso('categorias de gasto', 'categorias-gasto', (datos: CategoriaGasto[]) => this.categoriasGasto.set(datos));
+      case 'tipos-ingreso':
+        return this.cargarRecurso('tipos de ingreso', 'tipos-ingreso', (datos: TipoIngreso[]) => this.tiposIngreso.set(datos));
+      case 'gastos':
+        return this.cargarRecurso('gastos', 'gastos', (datos: Gasto[]) => this.gastos.set(datos));
+      case 'ingresos':
+        return this.cargarRecurso('ingresos', 'ingresos', (datos: Ingreso[]) => this.ingresos.set(datos));
+      case 'alertas':
+        return this.cargarRecurso('alertas', 'alertas', (datos: AlertaSistema[]) => this.alertas.set(datos));
+      case 'planillas':
+        return this.cargarRecurso('planillas', 'planillas', (datos: Planilla[]) => this.planillas.set(datos));
+      case 'graficos':
+        return this.cargarRecurso('graficos', 'graficos/ingresos-gastos', (datos: PuntoGrafico[]) => this.ingresosGastos.set(datos));
+      case 'usuarios':
+        return this.cargarRecurso('usuarios', 'usuarios', (datos: UsuarioSistema[]) => this.usuarios.set(datos));
+    }
   }
 
   crearObra(datos: DatosObra): Observable<string> {
@@ -217,24 +296,39 @@ export class DatosConstruccionService {
     );
   }
 
-  crearCargo(datos: Omit<Cargo, 'id' | 'codigo'>): void {
-    this.http.post<RespuestaApi<null>>(`${this.apiUrl}/cargos`, datos).subscribe(() => this.cargarDatos());
+  crearCargo(datos: Omit<Cargo, 'id' | 'codigo'>): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/cargos`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  actualizarCargo(id: number, datos: Omit<Cargo, 'id' | 'codigo'>): void {
-    this.http.put<RespuestaApi<null>>(`${this.apiUrl}/cargos/${id}`, datos).subscribe(() => this.cargarDatos());
+  actualizarCargo(id: number, datos: Omit<Cargo, 'id' | 'codigo'>): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/cargos/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  eliminarCargo(id: number): void {
-    this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/cargos/${id}`).subscribe(() => this.cargarDatos());
+  eliminarCargo(id: number): Observable<string> {
+    return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/cargos/${id}`).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  crearCliente(datos: Omit<Cliente, 'id'>): void {
-    this.http.post<RespuestaApi<null>>(`${this.apiUrl}/clientes`, datos).subscribe(() => this.cargarDatos());
+  crearCliente(datos: Omit<Cliente, 'id'>): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/clientes`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  actualizarCliente(id: number, datos: Omit<Cliente, 'id'>): void {
-    this.http.put<RespuestaApi<null>>(`${this.apiUrl}/clientes/${id}`, datos).subscribe(() => this.cargarDatos());
+  actualizarCliente(id: number, datos: Omit<Cliente, 'id'>): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/clientes/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
   eliminarCliente(id: number): Observable<string> {
@@ -244,12 +338,18 @@ export class DatosConstruccionService {
     );
   }
 
-  crearCategoriaGasto(datos: Omit<CategoriaGasto, 'id'>): void {
-    this.http.post<RespuestaApi<null>>(`${this.apiUrl}/categorias-gasto`, datos).subscribe(() => this.cargarDatos());
+  crearCategoriaGasto(datos: Omit<CategoriaGasto, 'id'>): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/categorias-gasto`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  actualizarCategoriaGasto(id: number, datos: Omit<CategoriaGasto, 'id'>): void {
-    this.http.put<RespuestaApi<null>>(`${this.apiUrl}/categorias-gasto/${id}`, datos).subscribe(() => this.cargarDatos());
+  actualizarCategoriaGasto(id: number, datos: Omit<CategoriaGasto, 'id'>): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/categorias-gasto/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
   eliminarCategoriaGasto(id: number): Observable<string> {
@@ -259,12 +359,18 @@ export class DatosConstruccionService {
     );
   }
 
-  crearTipoIngreso(datos: Omit<TipoIngreso, 'id'>): void {
-    this.http.post<RespuestaApi<null>>(`${this.apiUrl}/tipos-ingreso`, datos).subscribe(() => this.cargarDatos());
+  crearTipoIngreso(datos: Omit<TipoIngreso, 'id'>): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/tipos-ingreso`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
-  actualizarTipoIngreso(id: number, datos: Omit<TipoIngreso, 'id'>): void {
-    this.http.put<RespuestaApi<null>>(`${this.apiUrl}/tipos-ingreso/${id}`, datos).subscribe(() => this.cargarDatos());
+  actualizarTipoIngreso(id: number, datos: Omit<TipoIngreso, 'id'>): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/tipos-ingreso/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
   eliminarTipoIngreso(id: number): Observable<string> {
@@ -360,16 +466,6 @@ export class DatosConstruccionService {
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
     );
-  }
-
-  registrarCompra(materialId: number, cantidad: number, precioUnitario: number): void {
-    this.http
-      .post<RespuestaApi<null>>(`${this.apiUrl}/materiales/registrar-compra`, {
-        materialId,
-        cantidad,
-        precioUnitario,
-      })
-      .subscribe(() => this.cargarDatos());
   }
 
   nombreObra(obraId: number | null): string {

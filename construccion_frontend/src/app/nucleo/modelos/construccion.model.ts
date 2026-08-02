@@ -109,18 +109,6 @@ export interface TipoIngreso {
   estado: 'activo' | 'inactivo';
 }
 
-export interface Material {
-  id: number;
-  codigo: string;
-  nombre: string;
-  categoria: string;
-  unidad: string;
-  stock: number;
-  stockMin: number;
-  precioPromedio: number;
-  almacen: string;
-}
-
 export interface Gasto {
   id: number;
   obraId: number;
@@ -162,17 +150,15 @@ export interface DatosIngreso {
   estado: Ingreso['estado'];
 }
 
-export interface Maquinaria {
+export interface UsuarioSistema {
   id: number;
-  codigo: string;
   nombre: string;
-  tipo: string;
-  propiedad: string;
-  obraId: number;
-  responsable: string;
-  estado: 'disponible' | 'en_uso' | 'mantenimiento' | 'averiada';
-  horasUso: number;
-  mantenimiento: string;
+  usuario: string;
+  email: string | null;
+  cargo: string;
+  foto: string | null;
+  rol: string;
+  estado: 'activo' | 'inactivo';
 }
 
 export interface AlertaSistema {
@@ -207,6 +193,7 @@ export interface Planilla {
   estado: string;
   fechaInicio?: string;
   fechaFin?: string;
+  detalles?: DetallePlanillaVista[];
 }
 
 export interface DetallePlanilla {

@@ -1,0 +1,102 @@
+<section class="dashboard-titlebar build-dashboard-heading">
+  <div>
+    <h1>Dashboard ejecutivo</h1>
+    <p>{{ periodoActualizacion() }}</p>
+  </div>
+  <select class="period-select" aria-label="Periodo del dashboard">
+    <option>Ultimos 6 meses</option>
+    <option>Este ano</option>
+    <option>Mes actual</option>
+  </select>
+</section>
+
+<section class="kpi-grid dashboard-kpis figma-dashboard-kpis">
+  @for (metrica of metricas(); track metrica.etiqueta) {
+    <article class="kpi-card figma-kpi-card">
+      <span class="kpi-label">{{ metrica.etiqueta }}</span>
+      <span class="kpi-icon" [ngClass]="metrica.tono" [innerHTML]="iconoSvg(metrica.icono)"></span>
+      <strong>{{ metrica.valor }}</strong>
+      <p>{{ metrica.detalle }}</p>
+      @if (metrica.tendencia) {
+        <small [class.red-text]="metrica.negativa" [class.green-text]="!metrica.negativa">
+          {{ metrica.negativa ? '-' : '+' }} {{ metrica.tendencia }}
+        </small>
+      }
+    </article>
+  }
+</section>
+
+<article class="panel build-alert-panel">
+  <header>
+    <h2>Alertas del sistema</h2>
+    <span class="new-pill">{{ alertas().length }} alertas</span>
+  </header>
+  @for (alerta of alertas(); track alerta.texto) {
+    <div class="alert-line" [ngClass]="alerta.tipo">
+      <span></span>
+      <div><p>{{ alerta.texto }}</p><small>{{ alerta.tiempo }}</small></div>
+    </div>
+  }
+</article>
+
+<section class="dashboard-secondary-row">
+  <article class="panel collection-progress dashboard-finance-summary">
+    <header>
+      <div><h2>Resumen financiero</h2><small>Los graficos detallados estan en Reportes</small></div>
+      <button type="button" class="text-button" (click)="navegar.emit('reportes')">Ver reportes</button>
+    </header>
+    <div class="dashboard-progress-list">
+      <div>
+        <span>Cobranza del presupuesto</span><strong>{{ progresoFinanciero().cobranza }}%</strong>
+        <div class="wide-progress"><span [style.width.%]="progresoFinanciero().cobranza"></span></div>
+      </div>
+      <div>
+        <span>Ejecucion de gastos</span><strong>{{ progresoFinanciero().ejecucion }}%</strong>
+        <div class="wide-progress"><span [style.width.%]="progresoFinanciero().ejecucion"></span></div>
+      </div>
+      <div>
+        <span>Margen actual</span>
+        <strong [class.red-text]="progresoFinanciero().margen < 0" [class.green-text]="progresoFinanciero().margen >= 0">{{ progresoFinanciero().margen }}%</strong>
+        <small>{{ formatoMoneda(progresoFinanciero().ganancia) }} de ganancia</small>
+      </div>
+    </div>
+  </article>
+
+  <article class="panel dashboard-bar-panel profitability-panel">
+    <header><h2>Rentabilidad por obra</h2></header>
+    <div class="profitability-bars">
+      @for (obra of rentabilidadObras().slice(0, 5); track obra.nombre) {
+        <div><span>{{ obra.nombre }}</span><i><b [class.negative-bar]="obra.negativa" [style.width.%]="obra.ancho"></b></i><strong [class.red-text]="obra.negativa">{{ obra.margen }}%</strong></div>
+      } @empty {
+        <p class="empty-row">No hay obras para calcular rentabilidad.</p>
+      }
+    </div>
+  </article>
+</section>
+
+<article class="panel table-panel dashboard-recent-works">
+  <header><h2>Obras recientes</h2><button type="button" class="text-button" (click)="navegar.emit('obras')">Ver todas</button></header>
+  <table>
+    <thead><tr><th>Obra</th><th>Cliente</th><th>Responsable</th><th>Avance</th><th>Presupuesto</th><th>Gastos</th><th>Ganancia</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+      @for (obra of obrasRecientes(); track obra.id) {
+        <tr>
+          <td><strong>{{ obra.nombre }}</strong><small>{{ obra.codigo }}</small></td>
+          <td>{{ obra.cliente }}</td><td>{{ obra.responsable.replace('Ing. ', '') }}</td>
+          <td><span class="progress-cell"><span class="mini-progress"><i [style.width.%]="obra.avance"></i></span>{{ obra.avance }}%</span></td>
+          <td>{{ formatoMillones(obra.presupuesto) }}</td><td>{{ formatoMillones(obra.gastos) }}</td>
+          <td class="money" [class.negative]="gananciaObra(obra) < 0">{{ formatoMillones(gananciaObra(obra)) }}</td>
+          <td><span class="status" [class]="obra.estado">{{ estadoObra(obra.estado) }}</span></td>
+          <td class="actions icon-actions"><button type="button" aria-label="Ver obra" (click)="abrirObra.emit(obra)" [innerHTML]="iconoSvg('eye')"></button></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+  <footer class="table-footer"><span>Mostrando {{ obrasRecientes().length }} de {{ datos.obras().length }} obras</span></footer>
+</article>
+
+<section class="dashboard-small-metrics dashboard-summary-cards">
+  @for (resumen of resumenOperativo(); track resumen.etiqueta) {
+    <article><span>{{ resumen.etiqueta }}</span><strong>{{ resumen.valor }}</strong><small [ngClass]="resumen.tono + '-text'">{{ resumen.detalle }}</small></article>
+  }
+</section>

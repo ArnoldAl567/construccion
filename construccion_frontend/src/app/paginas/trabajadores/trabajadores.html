@@ -1,18 +1,19 @@
+<section class="page-heading">
+  <div><h1>Trabajadores</h1><p>{{ pagina().total }} trabajadores registrados</p></div>
+  <button type="button" class="primary-button" (click)="abrirNuevo()">+ Nuevo trabajador</button>
+</section>
+
 <section class="filter-bar">
   <input [value]="busqueda()" (input)="actualizarBusqueda($any($event.target).value)" placeholder="Buscar trabajador..." />
   <select [value]="orden()" (change)="actualizarOrden($any($event.target).value)" aria-label="Ordenar trabajadores">
-    <option value="apariciones">Mas apariciones</option>
-    <option value="nombres">Nombres</option>
-    <option value="apellidos">Apellidos</option>
+    <option value="apariciones">Mas apariciones</option><option value="nombres">Nombres</option><option value="apellidos">Apellidos</option>
   </select>
-  <select [value]="filtroCargo()" (change)="actualizarCargo($any($event.target).value)">
-    <option value="todos">Todos los cargos</option>
-    @for (cargo of cargos(); track cargo.codigo) {<option [value]="cargo.codigo">{{ cargo.nombre }}</option>}
+  <select [value]="filtroCargoId() ?? ''" (change)="actualizarCargo($any($event.target).value)">
+    <option value="">Todos los cargos</option>
+    @for (cargo of cargos(); track cargo.id) {<option [value]="cargo.id">{{ cargo.nombre }}</option>}
   </select>
   <select [value]="filtroEstado()" (change)="actualizarEstado($any($event.target).value)">
-    <option value="todos">Todos los estados</option>
-    <option value="activo">Activo</option>
-    <option value="inactivo">Inactivo</option>
+    <option value="todos">Todos los estados</option><option value="activo">Activo</option><option value="inactivo">Inactivo</option>
   </select>
 </section>
 
@@ -22,37 +23,50 @@
     <tbody>
       @for (trabajador of trabajadores(); track trabajador.id) {
         <tr>
-          <td><strong>{{ trabajador.nombres }}</strong></td>
-          <td>{{ trabajador.apellidos }}</td>
-          <td>{{ trabajador.dni }}</td>
-          <td>{{ etiquetaCargo(trabajador.cargo) }}</td>
-          <td class="money">{{ formatoMoneda(trabajador.sueldo) }}</td>
-          <td>
-            <button type="button" class="state-toggle" [class.active]="trabajador.estado === 'activo'" [class.inactive]="trabajador.estado === 'inactivo'" [attr.aria-pressed]="trabajador.estado === 'activo'" (click)="cambiarEstado.emit(trabajador)">
-              <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
-              <span>{{ etiquetaEstado(trabajador.estado) }}</span>
-            </button>
-          </td>
-          <td class="actions icon-actions">
-            <button type="button" aria-label="Editar trabajador" (click)="editar.emit(trabajador)" [innerHTML]="iconoSvg('edit')"></button>
-            <button type="button" aria-label="Eliminar trabajador" (click)="eliminar.emit(trabajador)" [innerHTML]="iconoSvg('trash')"></button>
-          </td>
+          <td><strong>{{ trabajador.nombres }}</strong></td><td>{{ trabajador.apellidos }}</td><td>{{ trabajador.dni }}</td>
+          <td>{{ etiquetaCargo(trabajador) }}</td><td class="money">{{ formatoMoneda(trabajador.sueldo) }}</td>
+          <td><button type="button" class="state-toggle" [class.active]="trabajador.estado === 'activo'" [class.inactive]="trabajador.estado === 'inactivo'" [attr.aria-pressed]="trabajador.estado === 'activo'" (click)="alternarEstado(trabajador)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ trabajador.estado === 'activo' ? 'Activo' : 'Inactivo' }}</span></button></td>
+          <td class="actions icon-actions"><button type="button" aria-label="Editar trabajador" (click)="editarTrabajador(trabajador)" [innerHTML]="iconoSvg('edit')"></button><button type="button" aria-label="Archivar trabajador" title="Archivar" (click)="solicitarArchivo(trabajador)" [innerHTML]="iconoSvg('archive')"></button></td>
         </tr>
-      } @empty {
-        <tr><td colspan="7" class="empty-row">No hay trabajadores que coincidan con los filtros.</td></tr>
-      }
+      } @empty {<tr><td colspan="7" class="empty-row">No hay trabajadores que coincidan con los filtros.</td></tr>}
     </tbody>
   </table>
   <footer class="table-footer">
-    <span>Mostrando {{ inicioRango() }}-{{ finRango() }} de {{ trabajadoresFiltrados().length }} trabajadores</span>
-    @if (totalPaginas() > 1) {
+    <span>Mostrando {{ inicioRango() }}-{{ finRango() }} de {{ pagina().total }} trabajadores</span>
+    @if (pagina().ultimaPagina > 1) {
       <nav class="table-pagination" aria-label="Paginacion de trabajadores">
-        <button type="button" aria-label="Pagina anterior" [disabled]="paginaActual() === 1" (click)="irPagina(paginaActual() - 1)">&lt;</button>
-        @for (numero of paginas(); track numero) {
-          <button type="button" [class.active]="paginaActual() === numero" [attr.aria-current]="paginaActual() === numero ? 'page' : null" (click)="irPagina(numero)">{{ numero }}</button>
-        }
-        <button type="button" aria-label="Pagina siguiente" [disabled]="paginaActual() === totalPaginas()" (click)="irPagina(paginaActual() + 1)">&gt;</button>
+        <button type="button" aria-label="Pagina anterior" [disabled]="pagina().pagina === 1" (click)="irPagina(pagina().pagina - 1)">&lt;</button>
+        @for (numero of paginas(); track numero) {<button type="button" [class.active]="pagina().pagina === numero" [attr.aria-current]="pagina().pagina === numero ? 'page' : null" (click)="irPagina(numero)">{{ numero }}</button>}
+        <button type="button" aria-label="Pagina siguiente" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="irPagina(pagina().pagina + 1)">&gt;</button>
       </nav>
     }
   </footer>
 </article>
+
+@if (modalFormulario()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-trabajador">
+      <h2 id="titulo-trabajador">{{ trabajadorEditandoId() ? 'Editar trabajador' : 'Nuevo trabajador' }}</h2>
+      <form [formGroup]="formulario" (ngSubmit)="guardar()" class="form-grid" [class.form-submitting]="enviando()">
+        <label>Nombres<input formControlName="nombres" /><small class="field-warning">{{ errorCampo('nombres') }}</small></label>
+        <label>Apellidos<input formControlName="apellidos" /><small class="field-warning">{{ errorCampo('apellidos') }}</small></label>
+        <label>DNI<input formControlName="dni" maxlength="8" inputmode="numeric" /><small class="field-warning">{{ errorCampo('dni') }}</small></label>
+        <label>Cargo<select formControlName="cargoId"><option [ngValue]="null" disabled>Seleccionar cargo</option>@for (cargo of cargos(); track cargo.id) {<option [ngValue]="cargo.id" [disabled]="cargo.estado === 'inactivo' && formulario.controls.cargoId.value !== cargo.id">{{ cargo.nombre }}{{ cargo.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ errorCampo('cargoId') }}</small></label>
+        <div class="form-state-field"><span>Estado</span><button type="button" class="state-toggle form-state-toggle" [class.active]="formulario.controls.estado.value === 'activo'" [class.inactive]="formulario.controls.estado.value === 'inactivo'" (click)="alternarEstadoFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ formulario.controls.estado.value === 'activo' ? 'Activo' : 'Inactivo' }}</span></button></div>
+        @if (errorApi()) {<p class="form-api-warning span-2" role="alert">{{ errorApi() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="enviando()" (click)="cerrarFormulario()">Cancelar</button><button type="submit" class="primary-button" [disabled]="enviando()">{{ enviando() ? 'Guardando...' : (trabajadorEditandoId() ? 'Actualizar' : 'Guardar') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (trabajadorArchivando(); as trabajador) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-archivar-trabajador">
+      <h2 id="titulo-archivar-trabajador">Archivar trabajador</h2>
+      <div class="confirm-item"><strong>{{ trabajador.nombres }} {{ trabajador.apellidos }}</strong><span>DNI {{ trabajador.dni }} - {{ trabajador.aparicionesPlanillas ?? 0 }} planillas</span></div>
+      <p class="delete-work-message danger">Saldra de las listas operativas y pasara a Inactivo. Su historial de planillas se conservara.</p>
+      <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="enviando()" (click)="trabajadorArchivando.set(null)">Cancelar</button><button type="button" class="danger-button" [disabled]="enviando()" (click)="confirmarArchivo()">{{ enviando() ? 'Archivando...' : 'Archivar' }}</button></footer>
+    </article>
+  </section>
+}

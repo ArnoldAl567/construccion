@@ -57,7 +57,7 @@
       <div>
         <span>Margen actual</span>
         <strong [class.red-text]="progresoFinanciero().margen < 0" [class.green-text]="progresoFinanciero().margen >= 0">{{ progresoFinanciero().margen }}%</strong>
-        <small>{{ formatoMoneda(progresoFinanciero().ganancia) }} de ganancia</small>
+        <small>{{ formatoMoneda(progresoFinanciero().ganancia) }} de resultado contractual</small>
       </div>
     </div>
   </article>
@@ -77,14 +77,18 @@
 <article class="panel table-panel dashboard-recent-works">
   <header><h2>Obras recientes</h2><button type="button" class="text-button" (click)="navegar.emit('obras')">Ver todas</button></header>
   <table>
-    <thead><tr><th>Obra</th><th>Cliente</th><th>Responsable</th><th>Avance</th><th>Presupuesto</th><th>Gastos</th><th>Ganancia</th><th>Estado</th><th></th></tr></thead>
+    <thead><tr><th>Obra</th><th>Cliente</th><th>Responsable</th><th>Avance por planillas</th><th>Contrato</th><th>Gastos</th><th>Resultado</th><th>Estado</th><th></th></tr></thead>
     <tbody>
       @for (obra of obrasRecientes(); track obra.id) {
         <tr>
           <td><strong>{{ obra.nombre }}</strong><small>{{ obra.codigo }}</small></td>
           <td>{{ obra.cliente }}</td><td>{{ obra.responsable.replace('Ing. ', '') }}</td>
-          <td><span class="progress-cell"><span class="mini-progress"><i [style.width.%]="obra.avance"></i></span>{{ obra.avance }}%</span></td>
-          <td>{{ formatoMillones(obra.presupuesto) }}</td><td>{{ formatoMillones(obra.gastos) }}</td>
+          <td>
+            @if (obra.presupuesto > 0) {
+              <span class="progress-cell"><span class="mini-progress" aria-hidden="true"><i [style.width.%]="obra.avance"></i></span>{{ obra.avance }}%</span>
+            } @else {<small>Sin presupuesto</small>}
+          </td>
+          <td>{{ formatoMillones(obra.contratoActualizado) }}</td><td>{{ formatoMillones(obra.gastos) }}</td>
           <td class="money" [class.negative]="gananciaObra(obra) < 0">{{ formatoMillones(gananciaObra(obra)) }}</td>
           <td><span class="status" [class]="obra.estado">{{ estadoObra(obra.estado) }}</span></td>
           <td class="actions icon-actions"><button type="button" aria-label="Ver obra" (click)="abrirObra.emit(obra)" [innerHTML]="iconoSvg('eye')"></button></td>

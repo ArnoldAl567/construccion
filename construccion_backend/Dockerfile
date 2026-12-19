@@ -16,8 +16,9 @@ RUN composer dump-autoload --no-dev --optimize
 
 FROM php:8.3-apache-bookworm
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libonig-dev libpq-dev \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 update \
+    && apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 install -y --no-install-recommends libonig-dev libpq-dev \
     && docker-php-ext-install -j"$(nproc)" bcmath mbstring opcache pdo_pgsql pgsql \
     && a2enmod headers rewrite \
     && rm -rf /var/lib/apt/lists/*

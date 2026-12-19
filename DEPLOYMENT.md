@@ -3,7 +3,17 @@
 El repositorio se despliega como dos servicios conectados:
 
 - `construccion_frontend`: Angular en Vercel.
-- `construccion_backend`: Laravel en Render, conectado a una base PostgreSQL exclusiva en Neon.
+- `construccion_backend`: Laravel conectado a una base PostgreSQL exclusiva en Neon. Puede ejecutarse en Render o en Vercel.
+
+## Migrar el backend a Vercel
+
+1. Usa un proyecto Vercel separado con el framework **Container**. Para despliegues desde Git, configura `construccion_backend` como **Root Directory**. El contenedor usa el `Dockerfile` existente.
+2. En **Settings > Environment Variables > Production** configura `PORT=80`, `APP_RUN_MIGRATIONS=false`, `APP_RUNTIME_CACHE_DIR=/tmp/construct-control`, `DB_CONNECTION=pgsql`, `DB_SSLMODE=require`, `APP_URL` con el dominio HTTPS del backend y `CORS_ALLOWED_ORIGINS` con el dominio HTTPS del frontend. Copia `APP_KEY`, `DB_URL` y las variables efectivas de correo o Gemini, si aplican, desde el servicio de produccion. Marca los secretos como sensibles. Mantener la misma `DB_URL` conserva los datos existentes.
+3. Si la version que vas a publicar requiere cambios de esquema, ejecuta `php artisan migrate --force` una sola vez contra esa base antes de activar la version. Para trasladar la misma version que ya usa Render, basta con verificar que sus migraciones esten aplicadas.
+4. Despliega el backend y prueba `/api/v1/salud`, el inicio de sesion y una consulta autenticada desde el frontend. La ruta de salud comprueba el arranque de Laravel y la consulta autenticada comprueba PostgreSQL.
+5. En el proyecto Angular, cambia `API_URL` de produccion a `https://TU-BACKEND.vercel.app/api/v1` y vuelve a desplegar la version activa del frontend. Comprueba que el navegador use la nueva URL. Para volver a Render, restaura el valor anterior de `API_URL` y vuelve a desplegar.
+
+Las funciones en contenedor estan sujetas al [limite de cuerpo de solicitud de Vercel](https://vercel.com/docs/functions/limitations#request-body-size). Si despliegas la version con analisis de planos, valida el flujo de archivos con ese limite antes del cambio de produccion.
 
 ## 1. Crear el backend en Render
 

@@ -167,3 +167,71 @@ it('calcula alertas y series mensuales sin leer datos sembrados', function (): v
             'valorB' => 2100,
         ]);
 });
+
+it('separa la cobranza del resultado contractual y del flujo de caja', function (): void {
+    $obraId = DB::table('obras')->where('codigo', 'OBR-REP-001')->value('id');
+    $clienteId = DB::table('clientes')->where('razon_social', 'Cliente reportes')->value('id');
+    $tipoId = DB::table('tipos_ingreso')->where('nombre', 'Valorizacion')->value('id');
+
+    DB::table('ingresos')->insert([
+        'obra_id' => $obraId,
+        'cliente_id' => $clienteId,
+        'tipo_ingreso_id' => $tipoId,
+        'monto' => 300,
+        'fecha' => '2026-07-25',
+        'estado' => 'pendiente',
+        'observacion' => 'Pago programado para la siguiente semana',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->getJson('/api/v1/obras')
+        ->assertOk()
+        ->assertJsonPath('datos.0.ingresos', 200)
+        ->assertJsonPath('datos.0.ingresosPendientes', 300)
+        ->assertJsonPath('datos.0.saldoPorCobrar', 800)
+        ->assertJsonPath('datos.0.porcentajeCobrado', 20)
+        ->assertJsonPath('datos.0.gastos', 2200)
+        ->assertJsonPath('datos.0.costosPagados', 2100)
+        ->assertJsonPath('datos.0.resultadoContractual', -1200)
+        ->assertJsonPath('datos.0.flujoDisponible', -1900);
+
+    $this->getJson('/api/v1/dashboard/resumen')
+        ->assertOk()
+        ->assertJsonPath('datos.presupuesto', 1000)
+        ->assertJsonPath('datos.ingresos', 200)
+        ->assertJsonPath('datos.gastos', 2200)
+        ->assertJsonPath('datos.ganancia', -1200)
+        ->assertJsonPath('datos.margen', -120);
+});
+
+it('pagina y filtra los listados operativos desde la API', function (): void {
+    $obraId = DB::table('obras')->where('codigo', 'OBR-REP-001')->value('id');
+
+    $this->getJson('/api/v1/obras?paginar=1&porPagina=1&estado=en_ejecucion&busqueda=reportes')
+        ->assertOk()
+        ->assertJsonPath('datos.pagina', 1)
+        ->assertJsonPath('datos.porPagina', 1)
+        ->assertJsonPath('datos.total', 1)
+        ->assertJsonPath('datos.items.0.id', $obraId);
+
+    $this->getJson("/api/v1/gastos?paginar=1&porPagina=1&obraId={$obraId}&estado=pagado&desde=2026-07-01&hasta=2026-07-31")
+        ->assertOk()
+        ->assertJsonPath('datos.total', 1)
+        ->assertJsonPath('datos.resumen.totalRegistros', 1)
+        ->assertJsonPath('datos.resumen.montoPagado', 1800)
+        ->assertJsonPath('datos.items.0.descripcion', 'Gasto pagado real');
+
+    $this->getJson("/api/v1/ingresos?paginar=1&porPagina=1&obraId={$obraId}&estado=pagado&desde=2026-07-01&hasta=2026-07-31")
+        ->assertOk()
+        ->assertJsonPath('datos.total', 1)
+        ->assertJsonPath('datos.resumen.montoPagado', 200)
+        ->assertJsonPath('datos.items.0.obraId', $obraId);
+
+    $this->getJson("/api/v1/planillas?paginar=1&porPagina=1&obraId={$obraId}&estado=pagado&desde=2026-07-01&hasta=2026-07-31")
+        ->assertOk()
+        ->assertJsonPath('datos.total', 1)
+        ->assertJsonPath('datos.resumen.pagadas', 1)
+        ->assertJsonPath('datos.resumen.montoTotal', 300)
+        ->assertJsonPath('datos.items.0.detalles.0.trabajador', 'Pedro Reporte Real');
+});

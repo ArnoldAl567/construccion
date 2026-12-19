@@ -3,10 +3,11 @@
     <div>
       <button type="button" class="text-button back-link" (click)="volver.emit()">&lt; Volver a obras</button>
       <h1>{{ obraDetalle()!.nombre }}</h1>
-      <p>{{ obraDetalle()!.codigo }} - {{ obraDetalle()!.ubicacion }}</p>
+      <p>{{ obraDetalle()!.codigo }}{{ obraDetalle()!.ubicacion ? ' - ' + obraDetalle()!.ubicacion : '' }}</p>
     </div>
     <div class="detail-heading-actions">
-      <button type="button" class="ghost-button" (click)="editar.emit(obraDetalle()!)">Editar obra</button>
+      <button type="button" class="primary-button" (click)="registrarCobro.emit(obraDetalle()!)">+ Registrar pago</button>
+      <button type="button" class="ghost-button" (click)="abrirEditar(obraDetalle()!)">Editar obra</button>
       <button type="button" class="primary-button" (click)="volver.emit()">Ver listado</button>
     </div>
   </section>
@@ -17,32 +18,71 @@
       <strong>{{ estadoObraEtiqueta(obraDetalle()!.estado) }}</strong>
     </div>
     <div class="obra-detail-progress">
-      <span><b>Avance general</b><strong>{{ obraDetalle()!.avance }}%</strong></span>
-      <div class="wide-progress"><i [style.width.%]="obraDetalle()!.avance"></i></div>
+      <span><b>Avance por planillas</b><strong>{{ obraDetalle()!.presupuesto > 0 ? obraDetalle()!.avance + '%' : 'Sin presupuesto' }}</strong></span>
+      @if (obraDetalle()!.presupuesto > 0) {
+        <div class="wide-progress" aria-hidden="true"><i [style.width.%]="obraDetalle()!.avance"></i></div>
+      }
     </div>
   </section>
 
   <section class="obra-detail-kpis">
-    <article class="panel"><span>Presupuesto</span><strong>{{ formatoMoneda(obraDetalle()!.presupuesto) }}</strong><small>Aprobado para la obra</small></article>
-    <article class="panel"><span>Ingresos</span><strong>{{ formatoMoneda(obraDetalle()!.ingresos) }}</strong><small>Recibidos a la fecha</small></article>
-    <article class="panel"><span>Gastos</span><strong>{{ formatoMoneda(obraDetalle()!.gastos) }}</strong><small>Acumulados</small></article>
-    <article class="panel"><span>Ganancia</span><strong [class.negative]="gananciaObra(obraDetalle()!.ingresos, obraDetalle()!.gastos, obraDetalle()!.presupuesto) < 0">{{ formatoMoneda(gananciaObra(obraDetalle()!.ingresos, obraDetalle()!.gastos, obraDetalle()!.presupuesto)) }}</strong><small>Presupuesto + ingresos - gastos</small></article>
+    <article class="panel"><span>Contrato inicial</span><strong>{{ formatoMoneda(obraDetalle()!.presupuesto) }}</strong><small>Presupuesto acordado</small></article>
+    <article class="panel"><span>Adicionales aprobados</span><strong class="blue-text">{{ formatoMoneda(obraDetalle()!.adicionalesAprobados) }}</strong><small>{{ movimientos().totales.adicionales }} trabajos registrados</small></article>
+    <article class="panel"><span>Contrato actualizado</span><strong>{{ formatoMoneda(obraDetalle()!.contratoActualizado) }}</strong><small>Inicial más adicionales</small></article>
+    <article class="panel"><span>Total recibido</span><strong class="green-text">{{ formatoMoneda(obraDetalle()!.ingresos) }}</strong><small>{{ obraDetalle()!.porcentajeCobrado }}% cobrado</small></article>
+    <article class="panel"><span>Saldo por cobrar</span><strong class="orange-text">{{ formatoMoneda(obraDetalle()!.saldoPorCobrar) }}</strong><small>{{ formatoMoneda(obraDetalle()!.ingresosPendientes) }} programado</small></article>
+    <article class="panel"><span>Costos acumulados</span><strong>{{ formatoMoneda(obraDetalle()!.gastos) }}</strong><small>Gastos y planillas</small></article>
+    <article class="panel"><span>Resultado contractual</span><strong [class.negative]="obraDetalle()!.resultadoContractual < 0">{{ formatoMoneda(obraDetalle()!.resultadoContractual) }}</strong><small>Contrato menos costos</small></article>
+    <article class="panel"><span>Flujo disponible</span><strong [class.negative]="obraDetalle()!.flujoDisponible < 0">{{ formatoMoneda(obraDetalle()!.flujoDisponible) }}</strong><small>Cobrado menos costos pagados</small></article>
   </section>
+
+  <article class="panel collection-progress obra-collection-progress">
+    <header><div><h2>Avance de cobranza</h2><small>{{ movimientos().totales.ingresos }} pagos registrados</small></div><div><strong>{{ obraDetalle()!.porcentajeCobrado }}%</strong><small>{{ formatoMoneda(obraDetalle()!.saldoPorCobrar) }} por cobrar</small></div></header>
+    <div class="wide-progress"><span [style.width.%]="obraDetalle()!.porcentajeCobrado > 100 ? 100 : obraDetalle()!.porcentajeCobrado"></span></div>
+  </article>
+
+  <article class="panel table-panel obra-additional-table">
+    <header>
+      <div><h2>Trabajos adicionales</h2><span>{{ movimientos().totales.adicionales }} registros</span></div>
+      <button type="button" class="primary-button" (click)="abrirNuevoAdicional(obraDetalle()!)">+ Nuevo adicional</button>
+    </header>
+    <table>
+      <thead><tr><th>Trabajo</th><th>Cliente</th><th>Monto</th><th>Cobrado</th><th>Saldo</th><th>Costos</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (adicional of adicionalesObraDetalle(); track adicional.id) {
+          <tr>
+            <td><strong>{{ adicional.descripcion }}</strong><small>{{ adicional.fechaSolicitud }}</small></td>
+            <td>{{ adicional.cliente }}</td>
+            <td class="money">{{ formatoMoneda(adicional.monto) }}</td>
+            <td class="money green-text">{{ formatoMoneda(adicional.cobrado) }}</td>
+            <td class="money orange-text">{{ formatoMoneda(adicional.saldo) }}</td>
+            <td class="money">{{ formatoMoneda(adicional.costos) }}</td>
+            <td><span class="status" [class]="adicional.estado">{{ estadoAdicionalEtiqueta(adicional.estado) }}</span></td>
+            <td class="actions icon-actions">
+              @if (adicional.estado === 'aprobado' && adicional.saldo > 0) {<button type="button" aria-label="Registrar cobro del adicional" title="Registrar cobro" (click)="cobrarAdicional.emit(adicional)" [innerHTML]="iconoSvg('up')"></button>}
+              <button type="button" aria-label="Editar adicional" title="Editar" (click)="abrirEditarAdicional(adicional)" [innerHTML]="iconoSvg('edit')"></button>
+              <button type="button" aria-label="Archivar adicional" title="Archivar" (click)="adicionalArchivando.set(adicional)" [innerHTML]="iconoSvg('archive')"></button>
+            </td>
+          </tr>
+        } @empty {<tr><td colspan="8" class="empty-row">No hay trabajos adicionales registrados en esta obra.</td></tr>}
+      </tbody>
+    </table>
+  </article>
 
   <section class="obra-detail-layout">
     <article class="panel obra-detail-info">
       <header><h2>Datos generales</h2></header>
       <dl>
         <div><dt>Cliente</dt><dd>{{ obraDetalle()!.cliente }}</dd></div>
-        <div><dt>Ubicaci&oacute;n</dt><dd>{{ obraDetalle()!.ubicacion }}</dd></div>
+        <div><dt>Ubicaci&oacute;n</dt><dd>{{ obraDetalle()!.ubicacion || 'Sin registrar' }}</dd></div>
         <div><dt>Fecha de inicio</dt><dd>{{ obraDetalle()!.fechaInicio }}</dd></div>
         <div><dt>Fin estimado</dt><dd>{{ obraDetalle()!.fechaFin }}</dd></div>
-        <div><dt>Estado</dt><dd><button type="button" class="state-toggle" [class.active]="obraDetalle()!.estado === 'en_ejecucion'" [class.inactive]="obraDetalle()!.estado === 'finalizada'" [attr.aria-pressed]="obraDetalle()!.estado === 'en_ejecucion'" (click)="cambiarEstado.emit(obraDetalle()!)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(obraDetalle()!.estado) }}</span></button></dd></div>
+        <div><dt>Estado</dt><dd><button type="button" class="state-toggle" [class.active]="obraDetalle()!.estado === 'en_ejecucion'" [class.inactive]="obraDetalle()!.estado === 'finalizada'" [attr.aria-pressed]="obraDetalle()!.estado === 'en_ejecucion'" (click)="cambiarEstadoObra(obraDetalle()!)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(obraDetalle()!.estado) }}</span></button></dd></div>
       </dl>
     </article>
 
     <article class="panel table-panel obra-detail-table">
-      <header><h2>Planillas de la obra</h2><span>{{ planillasObraDetalle().length }} registros</span></header>
+      <header><h2>Planillas de la obra</h2><span>{{ movimientos().totales.planillas }} registros</span></header>
       <table>
         <thead><tr><th>Per&iacute;odo</th><th>Total</th><th>Estado</th></tr></thead>
         <tbody>
@@ -56,7 +96,7 @@
 
   <section class="charts-row obra-detail-movements">
     <article class="panel table-panel">
-      <header><h2>Gastos recientes</h2><span>{{ gastosObraDetalle().length }} registros</span></header>
+      <header><h2>Gastos recientes</h2><span>{{ movimientos().totales.gastos }} registros</span></header>
       <table>
         <thead><tr><th>Descripci&oacute;n</th><th>Categor&iacute;a</th><th>Fecha</th><th>Monto</th><th>Estado</th></tr></thead>
         <tbody>
@@ -68,13 +108,13 @@
     </article>
 
     <article class="panel table-panel">
-      <header><h2>Ingresos recientes</h2><span>{{ ingresosObraDetalle().length }} registros</span></header>
+      <header><h2>Cobranza reciente</h2><button type="button" class="text-button" (click)="registrarCobro.emit(obraDetalle()!)">Registrar pago</button></header>
       <table>
         <thead><tr><th>Cliente</th><th>Tipo</th><th>Fecha</th><th>Monto</th><th>Estado</th></tr></thead>
         <tbody>
           @for (ingreso of ingresosObraDetalle().slice(0, 6); track ingreso.id) {
-            <tr><td><strong>{{ ingreso.cliente }}</strong></td><td>{{ ingreso.tipo }}</td><td>{{ ingreso.fecha }}</td><td class="money">{{ formatoMoneda(ingreso.monto) }}</td><td><span class="status" [class]="ingreso.estado">{{ estadoObraEtiqueta(ingreso.estado) }}</span></td></tr>
-          } @empty {<tr><td colspan="5" class="empty-row">No hay ingresos registrados.</td></tr>}
+            <tr><td><strong>{{ ingreso.cliente }}</strong></td><td>{{ ingreso.tipo }}</td><td>{{ ingreso.fecha }}</td><td class="money">{{ formatoMoneda(ingreso.monto) }}</td><td><span class="status" [class]="ingreso.estado">{{ ingreso.estado === 'pagado' ? 'Recibido' : 'Pendiente' }}</span></td></tr>
+          } @empty {<tr><td colspan="5" class="empty-row">No hay pagos registrados.</td></tr>}
         </tbody>
       </table>
     </article>
@@ -83,15 +123,15 @@
 <section class="page-heading">
   <div>
     <h1>Gestión de obras</h1>
-    <p>{{ obrasFiltradas().length }} obras encontradas</p>
+    <p>{{ pagina().total }} obras encontradas</p>
   </div>
-  <button type="button" class="primary-button" (click)="crear.emit()">+ Nueva obra</button>
+  <button type="button" class="primary-button" (click)="abrirNueva()">+ Nueva obra</button>
 </section>
 
 <section class="filter-bar">
-  <input [value]="busqueda()" (input)="busqueda.set($any($event.target).value)" placeholder="Buscar obra o cliente..." />
-  <select [value]="filtroEstadoObra()" (change)="filtroEstadoObra.set($any($event.target).value)" aria-label="Filtrar obras por estado"><option value="todos">Todos los estados</option><option value="en_ejecucion">Activas</option><option value="finalizada">Finalizadas</option></select>
-  <select [value]="ordenObras()" (change)="ordenObras.set($any($event.target).value)" aria-label="Ordenar obras"><option value="nombre">Ordenar por: Nombre</option><option value="avance">Ordenar por: Avance</option><option value="presupuesto">Ordenar por: Presupuesto</option></select>
+  <input [value]="busqueda()" (input)="actualizarBusqueda($any($event.target).value)" placeholder="Buscar obra o cliente..." />
+  <select [value]="filtroEstadoObra()" (change)="actualizarEstado($any($event.target).value)" aria-label="Filtrar obras por estado"><option value="todos">Todos los estados</option><option value="en_ejecucion">Activas</option><option value="finalizada">Finalizadas</option></select>
+  <select [value]="ordenObras()" (change)="actualizarOrden($any($event.target).value)" aria-label="Ordenar obras"><option value="nombre">Ordenar por: Nombre</option><option value="avance">Ordenar por: Avance por planillas</option><option value="presupuesto">Ordenar por: Presupuesto</option></select>
   <button class="view-toggle" [class.active]="modoVistaObras() === 'lista'" type="button" (click)="modoVistaObras.set('lista')">Lista</button>
   <button class="view-toggle" [class.active]="modoVistaObras() === 'grid'" type="button" (click)="modoVistaObras.set('grid')">Grid</button>
 </section>
@@ -99,34 +139,116 @@
 @if (modoVistaObras() === 'lista') {
   <article class="panel table-panel">
     <table>
-      <thead><tr><th>Obra</th><th>Cliente</th><th>Avance</th><th>Presupuesto</th><th>Ingresos</th><th>Gastos</th><th>Ganancia</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Obra</th><th>Cliente</th><th>Avance por planillas</th><th>Contrato actualizado</th><th>Recibido</th><th>Costos</th><th>Resultado</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
         @for (obra of obrasFiltradas(); track obra.id) {
           <tr>
-            <td><strong>{{ obra.nombre }}</strong><small>{{ obra.codigo }} - {{ obra.ubicacion }}</small></td>
+            <td>
+              <strong>{{ obra.nombre }}</strong>
+              @if (obra.ubicacion) {<small>{{ obra.ubicacion }}</small>}
+            </td>
             <td>{{ obra.cliente }}</td>
-            <td class="progress-cell"><span class="mini-progress"><i [style.width.%]="obra.avance"></i></span>{{ obra.avance }}%</td>
-            <td>{{ formatoMoneda(obra.presupuesto) }}</td><td>{{ formatoMoneda(obra.ingresos) }}</td><td>{{ formatoMoneda(obra.gastos) }}</td>
-            <td [class.negative]="gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto) < 0" class="money">{{ formatoMoneda(gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto)) }}</td>
-            <td><button type="button" class="state-toggle" [class.active]="obra.estado === 'en_ejecucion'" [class.inactive]="obra.estado === 'finalizada'" [attr.aria-pressed]="obra.estado === 'en_ejecucion'" [attr.aria-label]="'Cambiar estado de ' + obra.nombre" (click)="cambiarEstado.emit(obra)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ obra.estado === 'finalizada' ? 'Finalizada' : 'Activa' }}</span></button></td>
-            <td class="actions icon-actions"><button type="button" aria-label="Ver obra" (click)="ver.emit(obra)" [innerHTML]="iconoSvg('eye')"></button><button type="button" aria-label="Editar obra" (click)="editar.emit(obra)" [innerHTML]="iconoSvg('edit')"></button><button type="button" aria-label="Eliminar obra" (click)="eliminar.emit(obra)" [innerHTML]="iconoSvg('trash')"></button></td>
+            <td>
+              @if (obra.presupuesto > 0) {
+                <span class="progress-cell"><span class="mini-progress" aria-hidden="true"><i [style.width.%]="obra.avance"></i></span>{{ obra.avance }}%</span>
+              } @else {<small>Sin presupuesto</small>}
+            </td>
+            <td>{{ formatoMoneda(obra.contratoActualizado) }}<small>{{ formatoMoneda(obra.adicionalesAprobados) }} adicionales</small></td><td>{{ formatoMoneda(obra.ingresos) }}</td><td>{{ formatoMoneda(obra.gastos) }}</td>
+            <td [class.negative]="obra.resultadoContractual < 0" class="money">{{ formatoMoneda(obra.resultadoContractual) }}</td>
+            <td><button type="button" class="state-toggle" [class.active]="obra.estado === 'en_ejecucion'" [class.inactive]="obra.estado === 'finalizada'" [attr.aria-pressed]="obra.estado === 'en_ejecucion'" [attr.aria-label]="'Cambiar estado de ' + obra.nombre" (click)="cambiarEstadoObra(obra)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ obra.estado === 'finalizada' ? 'Finalizada' : 'Activa' }}</span></button></td>
+            <td class="actions icon-actions"><button type="button" aria-label="Ver obra" (click)="ver.emit(obra)" [innerHTML]="iconoSvg('eye')"></button><button type="button" aria-label="Editar obra" (click)="abrirEditar(obra)" [innerHTML]="iconoSvg('edit')"></button><button type="button" aria-label="Archivar obra" title="Archivar" (click)="obraArchivando.set(obra)" [innerHTML]="iconoSvg('archive')"></button></td>
           </tr>
         } @empty {<tr><td colspan="9" class="empty-row">No hay obras que coincidan con los filtros.</td></tr>}
       </tbody>
     </table>
-    <footer class="table-footer"><span>Mostrando {{ obrasFiltradas().length }} de {{ datos.obras().length }} obras</span></footer>
+    <footer class="table-footer">
+      <span>Mostrando {{ obrasFiltradas().length }} de {{ pagina().total }} obras</span>
+      @if (pagina().ultimaPagina > 1) {
+        <nav class="pagination" aria-label="Paginación de obras">
+          <button type="button" [disabled]="pagina().pagina === 1" (click)="cambiarPagina(pagina().pagina - 1)">Anterior</button>
+          <span>Página {{ pagina().pagina }} de {{ pagina().ultimaPagina }}</span>
+          <button type="button" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="cambiarPagina(pagina().pagina + 1)">Siguiente</button>
+        </nav>
+      }
+    </footer>
   </article>
 } @else {
   <section class="obras-grid">
     @for (obra of obrasFiltradas(); track obra.id) {
       <article class="panel obra-card">
-        <header><div><small>{{ obra.codigo }}</small><h2>{{ obra.nombre }}</h2></div><button type="button" class="state-toggle" [class.active]="obra.estado === 'en_ejecucion'" [class.inactive]="obra.estado === 'finalizada'" [attr.aria-pressed]="obra.estado === 'en_ejecucion'" [attr.aria-label]="'Cambiar estado de ' + obra.nombre" (click)="cambiarEstado.emit(obra)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ obra.estado === 'finalizada' ? 'Finalizada' : 'Activa' }}</span></button></header>
-        <p>{{ obra.cliente }}</p><small>{{ obra.ubicacion }}</small>
-        <div class="obra-card-progress"><span><b>Avance</b><strong>{{ obra.avance }}%</strong></span><div class="wide-progress"><i [style.width.%]="obra.avance"></i></div></div>
-        <dl><div><dt>Presupuesto</dt><dd>{{ formatoMoneda(obra.presupuesto) }}</dd></div><div><dt>Ingresos</dt><dd>{{ formatoMoneda(obra.ingresos) }}</dd></div><div><dt>Gastos</dt><dd>{{ formatoMoneda(obra.gastos) }}</dd></div><div><dt>Ganancia</dt><dd [class.negative]="gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto) < 0">{{ formatoMoneda(gananciaObra(obra.ingresos, obra.gastos, obra.presupuesto)) }}</dd></div></dl>
-        <footer class="icon-actions"><button type="button" aria-label="Ver obra" (click)="ver.emit(obra)" [innerHTML]="iconoSvg('eye')"></button><button type="button" aria-label="Editar obra" (click)="editar.emit(obra)" [innerHTML]="iconoSvg('edit')"></button><button type="button" aria-label="Eliminar obra" (click)="eliminar.emit(obra)" [innerHTML]="iconoSvg('trash')"></button></footer>
+        <header><div><small>{{ obra.codigo }}</small><h2>{{ obra.nombre }}</h2></div><button type="button" class="state-toggle" [class.active]="obra.estado === 'en_ejecucion'" [class.inactive]="obra.estado === 'finalizada'" [attr.aria-pressed]="obra.estado === 'en_ejecucion'" [attr.aria-label]="'Cambiar estado de ' + obra.nombre" (click)="cambiarEstadoObra(obra)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ obra.estado === 'finalizada' ? 'Finalizada' : 'Activa' }}</span></button></header>
+        <p>{{ obra.cliente }}</p>
+        @if (obra.ubicacion) {<small>{{ obra.ubicacion }}</small>}
+        <div class="obra-card-progress">
+          <span><b>Avance por planillas</b><strong>{{ obra.presupuesto > 0 ? obra.avance + '%' : 'Sin presupuesto' }}</strong></span>
+          @if (obra.presupuesto > 0) {
+            <div class="wide-progress" aria-hidden="true"><i [style.width.%]="obra.avance"></i></div>
+          }
+        </div>
+        <dl><div><dt>Contrato actualizado</dt><dd>{{ formatoMoneda(obra.contratoActualizado) }}</dd></div><div><dt>Recibido</dt><dd>{{ formatoMoneda(obra.ingresos) }}</dd></div><div><dt>Costos</dt><dd>{{ formatoMoneda(obra.gastos) }}</dd></div><div><dt>Resultado</dt><dd [class.negative]="obra.resultadoContractual < 0">{{ formatoMoneda(obra.resultadoContractual) }}</dd></div></dl>
+        <footer class="icon-actions"><button type="button" aria-label="Ver obra" (click)="ver.emit(obra)" [innerHTML]="iconoSvg('eye')"></button><button type="button" aria-label="Editar obra" (click)="abrirEditar(obra)" [innerHTML]="iconoSvg('edit')"></button><button type="button" aria-label="Archivar obra" title="Archivar" (click)="obraArchivando.set(obra)" [innerHTML]="iconoSvg('archive')"></button></footer>
       </article>
     } @empty {<p class="empty-row">No hay obras que coincidan con los filtros.</p>}
   </section>
 }
+}
+
+@if (modalFormulario()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-form-obra">
+      <h2 id="titulo-form-obra">{{ obraEditandoId() ? 'Editar obra' : 'Nueva obra' }}</h2>
+      <form [formGroup]="formulario" (ngSubmit)="guardar()" class="form-grid" [class.form-submitting]="enviando()">
+        <label>Nombre<input formControlName="nombre" /><small class="field-warning">{{ errorCampo('nombre') }}</small></label>
+        <label>Cliente principal<select formControlName="clientePrincipalId"><option [ngValue]="null">Sin cliente principal</option>@for (cliente of datos.clientes(); track cliente.id) {<option [ngValue]="cliente.id">{{ cliente.nombres }} {{ cliente.apellidos }}</option>}</select><small class="field-warning">{{ errorCampo('clientePrincipalId') }}</small></label>
+        <label>Ubicación<input formControlName="ubicacion" /><small class="field-warning">{{ errorCampo('ubicacion') }}</small></label>
+        <label>Presupuesto<input type="number" min="0" step="0.01" formControlName="presupuesto" /><small class="field-warning">{{ errorCampo('presupuesto') }}</small></label>
+        <label>Inicio<input type="date" formControlName="fechaInicio" /><small class="field-warning">{{ errorCampo('fechaInicio') }}</small></label>
+        <label>Fin estimado<input type="date" formControlName="fechaFin" /><small class="field-warning">{{ errorCampo('fechaFin') }}</small></label>
+        @if (errorApi()) {<p class="form-api-warning span-2" role="alert">{{ errorApi() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="enviando()" (click)="cerrarFormulario()">Cancelar</button><button type="submit" class="primary-button" [disabled]="enviando()">{{ enviando() ? 'Guardando...' : (obraEditandoId() ? 'Guardar cambios' : 'Guardar obra') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (obraArchivando(); as obra) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-archivar-obra">
+      <h2 id="titulo-archivar-obra">Archivar obra</h2>
+      <p><strong>{{ obra.nombre }}</strong></p>
+      <p>La obra dejara de aparecer en la operacion diaria. Sus planillas, gastos, ingresos, clientes y trabajadores se conservaran en el historial.</p>
+      <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="enviando()" (click)="obraArchivando.set(null)">Cancelar</button><button type="button" class="danger-button" [disabled]="enviando()" (click)="confirmarArchivo()">{{ enviando() ? 'Archivando...' : 'Archivar obra' }}</button></footer>
+    </article>
+  </section>
+}
+
+@if (modalAdicional()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-form-adicional">
+      <h2 id="titulo-form-adicional">{{ adicionalEditandoId() ? 'Editar trabajo adicional' : 'Nuevo trabajo adicional' }}</h2>
+      <form [formGroup]="formularioAdicional" (ngSubmit)="guardarAdicional()" class="form-grid" [class.form-submitting]="adicionalEnviando()">
+        <label>Obra<input [value]="obraDetalle()?.nombre || ''" readonly /></label>
+        <label>Cliente<select formControlName="clienteId"><option [ngValue]="null" disabled>{{ clientesAdicional().length ? 'Selecciona un cliente' : 'La obra no tiene clientes asociados' }}</option>@for (cliente of clientesAdicional(); track cliente.id) {<option [ngValue]="cliente.id">{{ cliente.nombres }} {{ cliente.apellidos }}</option>}</select><small class="field-warning">{{ errorCampoAdicional('clienteId') }}</small></label>
+        <label class="span-2">Descripcion<input formControlName="descripcion" maxlength="240" placeholder="Ej. Ampliacion de terraza" /><small class="field-warning">{{ errorCampoAdicional('descripcion') }}</small></label>
+        <label>Monto adicional<input type="number" min="0.01" step="0.01" formControlName="monto" /><small class="field-warning">{{ errorCampoAdicional('monto') }}</small></label>
+        <label>Fecha de solicitud<input type="date" formControlName="fechaSolicitud" /><small class="field-warning">{{ errorCampoAdicional('fechaSolicitud') }}</small></label>
+        <label>Estado<select formControlName="estado"><option value="pendiente">Pendiente</option><option value="aprobado">Aprobado</option><option value="rechazado">Rechazado</option></select><small class="field-warning">{{ errorCampoAdicional('estado') }}</small></label>
+        @if (formularioAdicional.controls.estado.value === 'aprobado') {<label>Fecha de aprobacion<input type="date" formControlName="fechaAprobacion" /><small class="field-warning">{{ errorCampoAdicional('fechaAprobacion') }}</small></label>}
+        <label class="span-2">Observacion<textarea rows="3" maxlength="500" formControlName="observacion" placeholder="Alcance, condiciones o acuerdos"></textarea></label>
+        @if (errorAdicionalApi()) {<p class="form-api-warning span-2" role="alert">{{ errorAdicionalApi() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="adicionalEnviando()" (click)="cerrarAdicional()">Cancelar</button><button type="submit" class="primary-button" [disabled]="adicionalEnviando()">{{ adicionalEnviando() ? 'Guardando...' : (adicionalEditandoId() ? 'Guardar cambios' : 'Guardar adicional') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (adicionalArchivando(); as adicional) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-archivar-adicional">
+      <h2 id="titulo-archivar-adicional">Archivar trabajo adicional</h2>
+      <p><strong>{{ adicional.descripcion }}</strong></p>
+      <p>Dejara de aparecer en la operacion diaria, pero conservara sus cobros, costos y efecto contractual.</p>
+      <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="adicionalEnviando()" (click)="adicionalArchivando.set(null)">Cancelar</button><button type="button" class="danger-button" [disabled]="adicionalEnviando()" (click)="confirmarArchivoAdicional()">{{ adicionalEnviando() ? 'Archivando...' : 'Archivar' }}</button></footer>
+    </article>
+  </section>
 }

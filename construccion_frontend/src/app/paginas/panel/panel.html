@@ -36,7 +36,7 @@
             <button
               type="button"
               class="nav-parent"
-              [class.active]="vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso'"
+              [class.active]="vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso' || vista() === 'archivo'"
               [class.expanded]="mantenedorMenuAbierto()"
               [attr.title]="item.etiqueta"
               (click)="mantenedorMenuAbierto.set(!mantenedorMenuAbierto())"
@@ -45,7 +45,7 @@
               <span class="nav-label">{{ item.etiqueta }}</span>
               <span class="nav-caret">›</span>
             </button>
-            @if (mantenedorMenuAbierto() || vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso') {
+            @if (mantenedorMenuAbierto() || vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso' || vista() === 'archivo') {
               <div class="nav-submenu">
                 <button type="button" [class.active]="vista() === 'trabajadores'" (click)="navegar('trabajadores')">
                   <span class="nav-dot"></span>
@@ -113,6 +113,10 @@
                     </div>
                   }
                 </div>
+                <button type="button" [class.active]="vista() === 'archivo'" (click)="navegar('archivo')">
+                  <span class="nav-icon" [innerHTML]="iconoSvg('archive')"></span>
+                  <span class="nav-label">Archivo</span>
+                </button>
               </div>
             }
           } @else {
@@ -124,12 +128,6 @@
             >
               <span class="nav-icon" [innerHTML]="iconoSvg(item.icono)"></span>
               <span class="nav-label">{{ item.etiqueta }}</span>
-              @if (item.vista === 'obras') {
-                <b>4</b>
-              }
-              @if (item.vista === 'planillas') {
-                <b>2</b>
-              }
             </button>
           }
         }
@@ -228,19 +226,20 @@
         } @else if (vista() === 'obras') {
           <app-obras
             [detalleId]="obraDetalleId()"
-            (crear)="abrirModal('obra')"
             (ver)="verObra($event)"
             (volver)="volverListadoObras()"
-            (editar)="editarObra($event)"
-            (eliminar)="eliminarObra($event)"
-            (cambiarEstado)="alternarEstadoObra($event)"
+            (notificar)="mostrarMensaje($event)"
+            (registrarCobro)="registrarCobroObra($event)"
+            (cobrarAdicional)="registrarCobroTrabajoAdicional($event)"
           />
-        } @else if (vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso') {
-          <section class="page-heading">
-            @if (vista() === 'trabajadores') {
-              <div><h1>Trabajadores</h1><p>{{ datos.trabajadores().length }} trabajadores registrados</p></div>
-              <button type="button" class="primary-button" (click)="abrirModal('trabajador')">+ Nuevo trabajador</button>
-            } @else if (vista() === 'cargos') {
+        } @else if (vista() === 'calculadora') {
+          <app-calculadora (notificar)="mostrarMensaje($event)" />
+        } @else if (vista() === 'presupuestos') {
+          <app-presupuestos-planos (notificar)="mostrarMensaje($event)" />
+        } @else if (vista() === 'trabajadores' || vista() === 'cargos' || vista() === 'clientes' || vista() === 'obras-clientes' || vista() === 'obras-trabajadores' || vista() === 'categorias-gasto' || vista() === 'tipos-ingreso' || vista() === 'archivo') {
+          @if (vista() !== 'trabajadores') {
+            <section class="page-heading">
+            @if (vista() === 'cargos') {
               <div><h1>Cargos</h1><p>{{ datos.cargos().length }} cargos registrados</p></div>
               <button type="button" class="primary-button" (click)="abrirModal('cargo')">+ Nuevo cargo</button>
             } @else if (vista() === 'clientes') {
@@ -253,18 +252,16 @@
             } @else if (vista() === 'categorias-gasto') {
               <div><h1>Gastos: Categorias</h1><p>{{ datos.categoriasGasto().length }} categorias registradas</p></div>
               <button type="button" class="primary-button" (click)="abrirModal('categoria-gasto')">+ Nueva categoria</button>
+            } @else if (vista() === 'archivo') {
+              <div><h1>Archivo</h1><p>{{ datos.archivo().length }} registros archivados</p></div>
             } @else {
               <div><h1>Ingresos: Tipos</h1><p>{{ datos.tiposIngreso().length }} tipos registrados</p></div>
               <button type="button" class="primary-button" (click)="abrirModal('tipo-ingreso')">+ Nuevo tipo</button>
             }
-          </section>
+            </section>
+          }
           @if (vista() === 'trabajadores') {
-            <app-trabajadores
-              (editar)="editarTrabajador($event)"
-              (eliminar)="eliminarTrabajador($event)"
-              (cambiarEstado)="alternarEstadoTrabajador($event)"
-            />
-          } @else if (vista() === 'cargos') {
+            <app-trabajadores (notificar)="mostrarMensaje($event)" />
           } @else if (vista() === 'cargos') {
             <article class="panel table-panel">
               <table>
@@ -288,7 +285,7 @@
                           <span>{{ estadoObraEtiqueta(cargo.estado) }}</span>
                         </button>
                       </td>
-                      <td class="actions icon-actions"><button aria-label="Editar cargo" (click)="editarCargo(cargo)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Eliminar cargo" (click)="eliminarCargo(cargo)" [innerHTML]="iconoSvg('trash')"></button></td>
+                      <td class="actions icon-actions"><button aria-label="Editar cargo" (click)="editarCargo(cargo)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Archivar cargo" (click)="eliminarCargo(cargo)" [innerHTML]="iconoSvg('archive')"></button></td>
                     </tr>
                   }
                 </tbody>
@@ -308,7 +305,7 @@
                       <td>{{ cliente.telefono || '-' }}</td>
                       <td>{{ cliente.direccion || '-' }}</td>
                       <td><button type="button" class="state-toggle" [class.active]="cliente.estado === 'activo'" [class.inactive]="cliente.estado === 'inactivo'" (click)="alternarEstadoCliente(cliente)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(cliente.estado) }}</span></button></td>
-                      <td class="actions icon-actions"><button aria-label="Editar cliente" (click)="editarCliente(cliente)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Eliminar cliente" (click)="eliminarCliente(cliente)" [innerHTML]="iconoSvg('trash')"></button></td>
+                      <td class="actions icon-actions"><button aria-label="Editar cliente" (click)="editarCliente(cliente)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Archivar cliente" (click)="eliminarCliente(cliente)" [innerHTML]="iconoSvg('archive')"></button></td>
                     </tr>
                   }
                 </tbody>
@@ -389,14 +386,14 @@
                       <td>{{ $index + 1 }}</td>
                       <td><strong>{{ categoria.nombre }}</strong></td>
                       <td><button type="button" class="state-toggle" [class.active]="categoria.estado === 'activo'" [class.inactive]="categoria.estado === 'inactivo'" (click)="alternarEstadoCategoriaGasto(categoria)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(categoria.estado) }}</span></button></td>
-                      <td class="actions icon-actions"><button aria-label="Editar categoria" (click)="editarCategoriaGasto(categoria)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Eliminar categoria" (click)="eliminarCategoriaGasto(categoria)" [innerHTML]="iconoSvg('trash')"></button></td>
+                      <td class="actions icon-actions"><button aria-label="Editar categoria" (click)="editarCategoriaGasto(categoria)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Archivar categoria" (click)="eliminarCategoriaGasto(categoria)" [innerHTML]="iconoSvg('archive')"></button></td>
                     </tr>
                   }
                 </tbody>
               </table>
               <footer class="table-footer"><span>{{ datos.categoriasGasto().length }} categorias registradas</span></footer>
             </article>
-          } @else {
+          } @else if (vista() === 'tipos-ingreso') {
             <article class="panel table-panel">
               <table>
                 <thead><tr><th>ID</th><th>Tipo de ingreso</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -406,48 +403,50 @@
                       <td>{{ $index + 1 }}</td>
                       <td><strong>{{ tipo.nombre }}</strong></td>
                       <td><button type="button" class="state-toggle" [class.active]="tipo.estado === 'activo'" [class.inactive]="tipo.estado === 'inactivo'" (click)="alternarEstadoTipoIngreso(tipo)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(tipo.estado) }}</span></button></td>
-                      <td class="actions icon-actions"><button aria-label="Editar tipo" (click)="editarTipoIngreso(tipo)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Eliminar tipo" (click)="eliminarTipoIngreso(tipo)" [innerHTML]="iconoSvg('trash')"></button></td>
+                      <td class="actions icon-actions"><button aria-label="Editar tipo" (click)="editarTipoIngreso(tipo)" [innerHTML]="iconoSvg('edit')"></button><button aria-label="Archivar tipo" (click)="eliminarTipoIngreso(tipo)" [innerHTML]="iconoSvg('archive')"></button></td>
                     </tr>
                   }
                 </tbody>
               </table>
               <footer class="table-footer"><span>{{ datos.tiposIngreso().length }} tipos registrados</span></footer>
             </article>
+          } @else {
+            <article class="panel table-panel">
+              <table>
+                <thead><tr><th>Tipo</th><th>Registro</th><th>Fecha de archivo</th><th>Historial</th><th>Acciones</th></tr></thead>
+                <tbody>
+                  @for (registro of datos.archivo(); track registro.tipo + '-' + registro.id) {
+                    <tr>
+                      <td><span class="status-chip draft">{{ registro.tipoEtiqueta }}</span></td>
+                      <td><strong>{{ registro.nombre }}</strong></td>
+                      <td>{{ registro.archivadoEn | date:'dd/MM/yyyy HH:mm' }}</td>
+                      <td>{{ registro.referencias }} referencias</td>
+                      <td class="actions icon-actions">
+                        <button type="button" aria-label="Restaurar registro" title="Restaurar" (click)="restaurarArchivado(registro)" [innerHTML]="iconoSvg('restore')"></button>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty-row">No hay registros archivados.</td></tr>
+                  }
+                </tbody>
+              </table>
+              <footer class="table-footer"><span>{{ datos.archivo().length }} registros archivados</span></footer>
+            </article>
           }
         } @else if (vista() === 'planillas') {
           <app-planillas
             [obraPlanillasSeleccionadaId]="obraPlanillasSeleccionadaId()"
             [modoVistaPlanillas]="modoVistaPlanillas()"
-            [detallesPlanillasVista]="detallesPlanillasVista()"
-            [cargandoDetallesPlanillas]="cargandoDetallesPlanillas()"
-            [errorDetallesPlanillas]="errorDetallesPlanillas()"
             (seleccionarObra)="seleccionarObraPlanillas($event === null ? '' : $event.toString())"
             (cambiarModo)="cambiarModoVistaPlanillas($event)"
             (exportar)="exportarPlanillasObraPdf()"
-            (generar)="generarPlanilla()"
-            (ver)="verPlanilla($event)"
-            (editar)="editarPlanilla($event)"
-            (eliminar)="eliminarPlanilla($event)"
-            (cambiarEstado)="alternarEstadoPlanilla($event)"
+            (notificar)="mostrarMensaje($event)"
+            (exportarDetalle)="exportarPlanillaDetallePdf($event)"
           />
         } @else if (vista() === 'gastos') {
-          <app-gastos
-            [obraSeleccionadaId]="obraGastosSeleccionadaId()"
-            (seleccionarObra)="obraGastosSeleccionadaId.set($event)"
-            (crear)="abrirModal('gasto')"
-            (editar)="editarGasto($event)"
-            (eliminar)="eliminarGasto($event)"
-            (cambiarEstado)="alternarEstadoGasto($event)"
-          />
+          <app-gastos (notificar)="mostrarMensaje($event)" />
         } @else if (vista() === 'ingresos') {
-          <app-ingresos
-            [obraSeleccionadaId]="obraIngresosSeleccionadaId()"
-            (seleccionarObra)="obraIngresosSeleccionadaId.set($event)"
-            (crear)="abrirModal('ingreso')"
-            (editar)="editarIngreso($event)"
-            (eliminar)="eliminarIngreso($event)"
-            (cambiarEstado)="alternarEstadoIngreso($event)"
-          />
+          <app-ingresos (notificar)="mostrarMensaje($event)" />
         } @else if (vista() === 'reportes') {
           <app-reportes (notificar)="mostrarMensaje($event)" />
         } @else if (vista() === 'usuarios') {
@@ -480,65 +479,13 @@
     </section>
 
     @if (modalActivo()) {
-      <section class="modal-backdrop">
-        <article class="modal" [class.payroll-modal]="modalActivo() === 'planilla' || modalActivo() === 'planilla-detalle'" [class.delete-modal]="modalActivo() === 'eliminar-obra' || modalActivo() === 'confirmar-eliminar'" (click)="$event.stopPropagation()">
-          @if (modalActivo() === 'eliminar-obra' && obraEliminando()) {
-            <h2>Eliminar obra</h2>
-            <section class="delete-work-dialog">
-              <header>
-                <span class="delete-icon" [innerHTML]="iconoSvg('trash')"></span>
-                <div>
-                  <strong>{{ obraEliminando()!.nombre }}</strong>
-                  <small>{{ obraEliminando()!.codigo }} - {{ obraEliminando()!.ubicacion }}</small>
-                </div>
-              </header>
-
-              @if (resumenEliminacionObra().puedeEliminar) {
-                <p class="delete-work-message success">
-                  Esta obra no tiene planillas, gastos ni ingresos asociados. Puedes eliminarla definitivamente.
-                </p>
-              } @else {
-                <p class="delete-work-message danger">
-                  No se puede eliminar porque la obra tiene historial operativo y financiero. Para conservar la trazabilidad, marca la obra como Finalizada.
-                </p>
-              }
-
-              <div class="delete-work-summary">
-                <article>
-                  <span>Planillas</span>
-                  <strong>{{ resumenEliminacionObra().planillasCantidad }}</strong>
-                  <small>{{ formatoMoneda(resumenEliminacionObra().planillasTotal) }}</small>
-                </article>
-                <article>
-                  <span>Gastos</span>
-                  <strong>{{ resumenEliminacionObra().gastosCantidad }}</strong>
-                  <small>{{ formatoMoneda(resumenEliminacionObra().gastosTotal) }}</small>
-                </article>
-                <article>
-                  <span>Ingresos</span>
-                  <strong>{{ resumenEliminacionObra().ingresosCantidad }}</strong>
-                  <small>{{ formatoMoneda(resumenEliminacionObra().ingresosTotal) }}</small>
-                </article>
-              </div>
-
-              @if (resumenEliminacionObra().otrosRegistros > 0) {
-                <p class="delete-work-note">
-                  Adem&aacute;s existen {{ resumenEliminacionObra().otrosRegistros }} registros operativos asociados.
-                </p>
-              }
-
-              <footer class="modal-actions">
-                <button type="button" class="ghost-button" (click)="cerrarModal()">{{ resumenEliminacionObra().puedeEliminar ? 'Cancelar' : 'Cerrar' }}</button>
-                @if (resumenEliminacionObra().puedeEliminar) {
-                  <button type="button" class="danger-button" (click)="confirmarEliminarObra()">Eliminar definitivamente</button>
-                }
-              </footer>
-            </section>
-          } @else if (modalActivo() === 'confirmar-eliminar' && confirmacionEliminar()) {
-            <h2>{{ confirmacionEliminar()!.titulo }}</h2>
+      <section class="modal-backdrop" role="presentation">
+        <article class="modal" [class.delete-modal]="modalActivo() === 'confirmar-eliminar'" [attr.role]="modalActivo() === 'confirmar-eliminar' ? 'alertdialog' : 'dialog'" aria-modal="true" aria-labelledby="titulo-modal-panel">
+          @if (modalActivo() === 'confirmar-eliminar' && confirmacionEliminar()) {
+            <h2 id="titulo-modal-panel">{{ confirmacionEliminar()!.titulo }}</h2>
             <section class="delete-work-dialog generic-delete-dialog">
               <header>
-                <span class="delete-icon" [innerHTML]="iconoSvg('trash')"></span>
+                <span class="delete-icon" [innerHTML]="iconoSvg(confirmacionEliminar()!.titulo.startsWith('Restaurar') ? 'restore' : confirmacionEliminar()!.titulo.startsWith('Archivar') ? 'archive' : 'trash')"></span>
                 <div>
                   <strong>{{ confirmacionEliminar()!.elemento }}</strong>
                   @if (confirmacionEliminar()!.detalle) {
@@ -559,7 +506,7 @@
               </footer>
             </section>
           } @else if (modalActivo() === 'clientes-obra' && obraClientesEditando()) {
-            <h2>Clientes de la obra</h2>
+            <h2 id="titulo-modal-panel">Clientes de la obra</h2>
             <p class="modal-supporting-copy"><strong>{{ obraClientesEditando()!.nombre }}</strong> · {{ obraClientesEditando()!.codigo }}</p>
             <section class="work-client-editor">
               <header>
@@ -606,7 +553,7 @@
               <button type="button" class="primary-button" [disabled]="asignacionClientesEnviando()" (click)="guardarClientesObra()">{{ asignacionClientesEnviando() ? 'Guardando...' : 'Guardar asignacion' }}</button>
             </footer>
           } @else if (modalActivo() === 'trabajadores-obra' && obraTrabajadoresEditando()) {
-            <h2>Trabajadores de la obra</h2>
+            <h2 id="titulo-modal-panel">Trabajadores de la obra</h2>
             <p class="modal-supporting-copy"><strong>{{ obraTrabajadoresEditando()!.nombre }}</strong> · {{ obraTrabajadoresEditando()!.codigo }}</p>
             <section class="work-client-editor">
               <header>
@@ -641,47 +588,8 @@
               <button type="button" class="ghost-button" [disabled]="asignacionTrabajadoresEnviando()" (click)="cerrarModal()">Cancelar</button>
               <button type="button" class="primary-button" [disabled]="asignacionTrabajadoresEnviando()" (click)="guardarTrabajadoresObra()">{{ asignacionTrabajadoresEnviando() ? 'Guardando...' : 'Guardar asignacion' }}</button>
             </footer>
-          } @else if (modalActivo() === 'obra') {
-            <h2>{{ obraEditandoId() ? 'Editar obra' : 'Nueva obra' }}</h2>
-            <form [formGroup]="obraForm" (ngSubmit)="guardarObra()" class="form-grid" [class.form-submitting]="formularioEnviando() === 'obra'" [attr.aria-busy]="formularioEnviando() === 'obra'" [attr.inert]="formularioEnviando() === 'obra' ? '' : null">
-              <label>Codigo<input formControlName="codigo" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'codigo') }}</small></label>
-              <label>Nombre<input formControlName="nombre" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'nombre') }}</small></label>
-              <label>Cliente principal<select formControlName="clientePrincipalId"><option [ngValue]="null">Sin cliente principal</option>@for (cliente of clientesFormularioObra(); track cliente.id) {<option [ngValue]="cliente.id" [disabled]="cliente.estado === 'inactivo' && obraForm.controls.clientePrincipalId.value !== cliente.id">{{ nombreCliente(cliente) }}{{ cliente.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo(obraForm, 'clientePrincipalId', 'select') }}</small></label>
-              <label>Ubicacion<input formControlName="ubicacion" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'ubicacion') }}</small></label>
-              <label>Presupuesto<input type="number" formControlName="presupuesto" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'presupuesto') }}</small></label>
-              <label>Avance<input type="number" formControlName="avance" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'avance') }}</small></label>
-              <div class="form-state-field"><span>Estado</span><button type="button" class="state-toggle form-state-toggle" [class.active]="obraForm.controls.estado.value === 'en_ejecucion'" [class.inactive]="obraForm.controls.estado.value === 'finalizada'" [attr.aria-pressed]="obraForm.controls.estado.value === 'en_ejecucion'" (click)="alternarEstadoObraFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ obraForm.controls.estado.value === 'finalizada' ? 'Finalizada' : 'Activa' }}</span></button></div>
-              <label>Inicio<input type="date" formControlName="fechaInicio" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'fechaInicio') }}</small></label>
-              <label>Fin estimado<input type="date" formControlName="fechaFin" /><small class="field-warning">{{ advertenciaCampo(obraForm, 'fechaFin') }}</small></label>
-              @if (errorFormularioApi()) {<p class="form-api-warning span-2" role="alert">{{ errorFormularioApi() }}</p>}
-              <footer><button type="button" class="ghost-button" [disabled]="formularioEnviando() === 'obra'" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="formularioEnviando() === 'obra'">{{ formularioEnviando() === 'obra' ? 'Guardando...' : (obraEditandoId() ? 'Guardar cambios' : 'Guardar obra') }}</button></footer>
-            </form>
-          } @else if (modalActivo() === 'trabajador') {
-            <h2>{{ trabajadorEditandoId() ? 'Editar trabajador' : 'Nuevo trabajador' }}</h2>
-            <form [formGroup]="trabajadorForm" (ngSubmit)="guardarTrabajador()" class="form-grid" [class.form-submitting]="formularioEnviando() === 'trabajador'" [attr.aria-busy]="formularioEnviando() === 'trabajador'" [attr.inert]="formularioEnviando() === 'trabajador' ? '' : null">
-              <label>Nombres<input formControlName="nombres" /><small class="field-warning">{{ advertenciaCampo(trabajadorForm, 'nombres') }}</small></label>
-              <label>Apellidos<input formControlName="apellidos" /><small class="field-warning">{{ advertenciaCampo(trabajadorForm, 'apellidos') }}</small></label>
-              <label>DNI<input formControlName="dni" maxlength="8" /><small class="field-warning">{{ advertenciaCampo(trabajadorForm, 'dni') }}</small></label>
-              <label>Cargo<select formControlName="cargoId"><option [ngValue]="null" disabled>Seleccionar cargo</option>@for (cargo of cargosFormularioTrabajador(); track cargo.id) {<option [ngValue]="cargo.id" [disabled]="cargo.estado === 'inactivo' && trabajadorForm.controls.cargoId.value !== cargo.id">{{ cargo.nombre }}{{ cargo.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo(trabajadorForm, 'cargoId', 'select') }}</small></label>
-              <div class="form-state-field">
-                <span>Estado</span>
-                <button
-                  type="button"
-                  class="state-toggle form-state-toggle"
-                  [class.active]="trabajadorForm.controls.estado.value === 'activo'"
-                  [class.inactive]="trabajadorForm.controls.estado.value === 'inactivo'"
-                  [attr.aria-pressed]="trabajadorForm.controls.estado.value === 'activo'"
-                  (click)="alternarEstadoFormulario('trabajador')"
-                >
-                  <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
-                  <span>{{ estadoObraEtiqueta(trabajadorForm.controls.estado.value) }}</span>
-                </button>
-              </div>
-              @if (errorFormularioApi()) {<p class="form-api-warning span-2" role="alert">{{ errorFormularioApi() }}</p>}
-              <footer><button type="button" class="ghost-button" [disabled]="formularioEnviando() === 'trabajador'" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="formularioEnviando() === 'trabajador'">{{ formularioEnviando() === 'trabajador' ? 'Guardando...' : (trabajadorEditandoId() ? 'Actualizar' : 'Guardar') }}</button></footer>
-            </form>
           } @else if (modalActivo() === 'cargo') {
-            <h2>{{ cargoEditandoId() ? 'Editar cargo' : 'Nuevo cargo' }}</h2>
+            <h2 id="titulo-modal-panel">{{ cargoEditandoId() ? 'Editar cargo' : 'Nuevo cargo' }}</h2>
             <form [formGroup]="cargoForm" (ngSubmit)="guardarCargo()" class="form-grid">
               <label>Nombre del cargo<input formControlName="nombre" /><small class="field-warning">{{ advertenciaCampo(cargoForm, 'nombre') }}</small></label>
               <label>Sueldo<input type="number" formControlName="sueldo" min="0" step="0.01" /><small class="field-warning">{{ advertenciaCampo(cargoForm, 'sueldo') }}</small></label>
@@ -693,7 +601,7 @@
                   [class.active]="cargoForm.controls.estado.value === 'activo'"
                   [class.inactive]="cargoForm.controls.estado.value === 'inactivo'"
                   [attr.aria-pressed]="cargoForm.controls.estado.value === 'activo'"
-                  (click)="alternarEstadoFormulario('cargo')"
+                  (click)="alternarEstadoFormulario()"
                 >
                   <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
                   <span>{{ estadoObraEtiqueta(cargoForm.controls.estado.value) }}</span>
@@ -702,7 +610,7 @@
               <footer><button type="button" class="ghost-button" (click)="cerrarModal()">Cancelar</button><button class="primary-button">{{ cargoEditandoId() ? 'Actualizar' : 'Guardar' }}</button></footer>
             </form>
           } @else if (modalActivo() === 'cliente') {
-            <h2>{{ clienteEditandoId() ? 'Editar cliente' : 'Nuevo cliente' }}</h2>
+            <h2 id="titulo-modal-panel">{{ clienteEditandoId() ? 'Editar cliente' : 'Nuevo cliente' }}</h2>
             <form [formGroup]="clienteForm" (ngSubmit)="guardarCliente()" class="form-grid">
               <label>Nombres<input formControlName="nombres" required /><small class="field-warning">{{ advertenciaCampo(clienteForm, 'nombres') }}</small></label>
               <label>Apellidos<input formControlName="apellidos" required /><small class="field-warning">{{ advertenciaCampo(clienteForm, 'apellidos') }}</small></label>
@@ -712,126 +620,18 @@
               <footer><button type="button" class="ghost-button" (click)="cerrarModal()">Cancelar</button><button class="primary-button">{{ clienteEditandoId() ? 'Actualizar' : 'Guardar' }}</button></footer>
             </form>
           } @else if (modalActivo() === 'categoria-gasto') {
-            <h2>{{ categoriaGastoEditandoId() ? 'Editar categoria de gasto' : 'Nueva categoria de gasto' }}</h2>
+            <h2 id="titulo-modal-panel">{{ categoriaGastoEditandoId() ? 'Editar categoria de gasto' : 'Nueva categoria de gasto' }}</h2>
             <form [formGroup]="categoriaGastoForm" (ngSubmit)="guardarCategoriaGasto()" class="form-grid">
               <label>Nombre<input formControlName="nombre" /><small class="field-warning">{{ advertenciaCampo(categoriaGastoForm, 'nombre') }}</small></label>
               <div class="form-state-field"><span>Estado</span><button type="button" class="state-toggle form-state-toggle" [class.active]="categoriaGastoForm.controls.estado.value === 'activo'" [class.inactive]="categoriaGastoForm.controls.estado.value === 'inactivo'" (click)="alternarEstadoCatalogoFormulario('categoria-gasto')"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(categoriaGastoForm.controls.estado.value) }}</span></button></div>
               <footer><button type="button" class="ghost-button" (click)="cerrarModal()">Cancelar</button><button class="primary-button">{{ categoriaGastoEditandoId() ? 'Actualizar' : 'Guardar' }}</button></footer>
             </form>
           } @else if (modalActivo() === 'tipo-ingreso') {
-            <h2>{{ tipoIngresoEditandoId() ? 'Editar tipo de ingreso' : 'Nuevo tipo de ingreso' }}</h2>
+            <h2 id="titulo-modal-panel">{{ tipoIngresoEditandoId() ? 'Editar tipo de ingreso' : 'Nuevo tipo de ingreso' }}</h2>
             <form [formGroup]="tipoIngresoForm" (ngSubmit)="guardarTipoIngreso()" class="form-grid">
               <label>Nombre<input formControlName="nombre" /><small class="field-warning">{{ advertenciaCampo(tipoIngresoForm, 'nombre') }}</small></label>
               <div class="form-state-field"><span>Estado</span><button type="button" class="state-toggle form-state-toggle" [class.active]="tipoIngresoForm.controls.estado.value === 'activo'" [class.inactive]="tipoIngresoForm.controls.estado.value === 'inactivo'" (click)="alternarEstadoCatalogoFormulario('tipo-ingreso')"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ estadoObraEtiqueta(tipoIngresoForm.controls.estado.value) }}</span></button></div>
               <footer><button type="button" class="ghost-button" (click)="cerrarModal()">Cancelar</button><button class="primary-button">{{ tipoIngresoEditandoId() ? 'Actualizar' : 'Guardar' }}</button></footer>
-            </form>
-          } @else if (modalActivo() === 'planilla') {
-            <h2>{{ planillaEditandoId() ? 'Editar planilla semanal' : 'Generar planilla semanal' }}</h2>
-            <form [formGroup]="planillaForm" (ngSubmit)="guardarPlanilla()" class="form-grid payroll-form">
-              <label>Obra
-                <select formControlName="obraId" (change)="actualizarObraPlanilla()">
-                  @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
-                </select>
-                <small class="field-warning">{{ advertenciaCampo(planillaForm, 'obraId', 'select') }}</small>
-              </label>
-              <label>Fecha de inicio<input type="date" formControlName="fechaInicio" [class.period-conflict]="!!advertenciaPeriodoPlanilla()" [attr.aria-invalid]="!!advertenciaPeriodoPlanilla()" (change)="actualizarRangoPlanilla()" /><small class="field-warning">{{ advertenciaCampo(planillaForm, 'fechaInicio') }}</small></label>
-              <label>Fecha fin<input type="date" formControlName="fechaFin" [class.period-conflict]="!!advertenciaPeriodoPlanilla()" [attr.aria-invalid]="!!advertenciaPeriodoPlanilla()" (change)="actualizarRangoPlanilla()" /><small class="field-warning">{{ advertenciaCampo(planillaForm, 'fechaFin') }}</small></label>
-              @if (advertenciaPeriodoPlanilla()) {
-                <small class="field-warning payroll-period-warning span-2" role="alert">{{ advertenciaPeriodoPlanilla() }}</small>
-              }
-              <section class="payroll-summary span-2">
-                <article><span>Días del período</span><strong>{{ diasMaximosPlanilla() }}</strong></article>
-                <article><span>Trabajadores incluidos</span><strong>{{ trabajadoresIncluidosPlanilla() }}</strong></article>
-                <article><span>Total estimado</span><strong class="green-text">{{ formatoMoneda(totalPlanillaPreview()) }}</strong></article>
-              </section>
-              <section class="payroll-worker-editor span-2">
-                <header>
-                  <h3>Días trabajados por trabajador</h3>
-                  <p>Sueldo semanal calculado sobre 6 días. Hora extra calculada como sueldo diario / 8</p>
-                </header>
-                <div class="payroll-worker-table">
-                  <table>
-                    <thead><tr><th>Trabajador</th><th>Cargo</th><th>Sueldo</th><th>Días</th><th>H. extras</th><th>Subtotal</th></tr></thead>
-                    <tbody>
-                      @for (trabajador of trabajadoresPlanilla(); track trabajador.id) {
-                        <tr>
-                          <td><strong>{{ trabajador.nombres }} {{ trabajador.apellidos }}</strong><small>DNI {{ trabajador.dni }}</small></td>
-                          <td>{{ cargoTrabajadorEtiqueta(trabajador.cargo) }}</td>
-                          <td class="money">{{ formatoMoneda(trabajador.sueldo) }}</td>
-                          <td><input type="number" min="0" [max]="maximoDiasTrabajadorPlanilla()" step="0.5" [value]="diasTrabajadorPlanilla(trabajador.id)" (input)="actualizarDiasPlanilla(trabajador.id, $any($event.target).value)" /></td>
-                          <td><input type="number" min="0" max="72" step="0.5" [value]="horasExtrasTrabajadorPlanilla(trabajador.id)" (input)="actualizarHorasExtrasPlanilla(trabajador.id, $any($event.target).value)" /></td>
-                          <td class="money">{{ formatoMoneda(subtotalPlanillaTrabajador(trabajador, diasTrabajadorPlanilla(trabajador.id), horasExtrasTrabajadorPlanilla(trabajador.id))) }}</td>
-                        </tr>
-                      } @empty {
-                        <tr><td colspan="6" class="empty-row">Esta obra no tiene trabajadores activos asignados. Asignalos desde Mantenedor.</td></tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-              @if (errorFormularioApi()) {<p class="form-api-warning span-2" role="alert">{{ errorFormularioApi() }}</p>}
-              <footer><button type="button" class="ghost-button" (click)="cerrarModal()">Cancelar</button><button class="primary-button" [disabled]="!!advertenciaPeriodoPlanilla()">{{ planillaEditandoId() ? 'Actualizar planilla' : 'Guardar planilla' }}</button></footer>
-            </form>
-          } @else if (modalActivo() === 'planilla-detalle' && planillaDetalle()) {
-            <h2>Detalle de planilla</h2>
-            <section class="payroll-detail-summary">
-              <article><span>Período</span><strong>{{ planillaDetalle()!.planilla.periodo }}</strong></article>
-              <article><span>Obra</span><strong>{{ planillaDetalle()!.planilla.obra }}</strong></article>
-              <article><span>Estado</span><strong>{{ estadoPlanillaEtiqueta(planillaDetalle()!.planilla) }}</strong></article>
-              <article><span>Total</span><strong class="green-text">{{ formatoMoneda(planillaDetalle()!.planilla.total) }}</strong></article>
-            </section>
-            <section class="payroll-worker-editor payroll-detail-table">
-              <header>
-                <h3>Trabajadores incluidos</h3>
-                <p>{{ planillaDetalle()!.planilla.fechaInicio }} - {{ planillaDetalle()!.planilla.fechaFin }}</p>
-              </header>
-              @if (planillaDetalle()!.detalles.length) {
-                <div class="payroll-worker-table">
-                  <table>
-                    <thead><tr><th>Trabajador</th><th>Cargo</th><th>Días</th><th>H. extras</th><th>Sueldo base</th><th>Pago extras</th><th>Subtotal</th></tr></thead>
-                    <tbody>
-                      @for (detalle of planillaDetalle()!.detalles; track detalle.trabajadorId) {
-                        <tr>
-                          <td><strong>{{ detalle.trabajador }}</strong></td>
-                          <td>{{ cargoTrabajadorEtiqueta(detalle.cargo) }}</td>
-                          <td>{{ detalle.diasTrabajados }}</td>
-                          <td>{{ detalle.horasExtras }}</td>
-                          <td class="money">{{ formatoMoneda(detalle.sueldoBase) }}</td>
-                          <td class="money">{{ formatoMoneda(detalle.pagoHorasExtras) }}</td>
-                          <td class="money">{{ formatoMoneda(detalle.subtotal) }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              } @else {
-                <p class="empty-payroll-detail">Esta planilla no tiene detalle de trabajadores registrado.</p>
-              }
-            </section>
-            <footer class="modal-actions"><button type="button" class="ghost-button" (click)="exportarPlanillaDetallePdf()">Exportar PDF</button><button type="button" class="primary-button" (click)="cerrarModal()">Cerrar</button></footer>
-          } @else if (modalActivo() === 'gasto') {
-            <h2>{{ gastoEditandoId() ? 'Editar gasto' : 'Registrar gasto' }}</h2>
-            <form [formGroup]="gastoForm" (ngSubmit)="guardarGasto()" class="form-grid" [class.form-submitting]="formularioEnviando() === 'gasto'" [attr.aria-busy]="formularioEnviando() === 'gasto'" [attr.inert]="formularioEnviando() === 'gasto' ? '' : null">
-              <label class="span-2">Descripcion<input formControlName="descripcion" /><small class="field-warning">{{ advertenciaCampo(gastoForm, 'descripcion') }}</small></label>
-              <label>Obra<select formControlName="obraId"><option [ngValue]="null" disabled>Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select><small class="field-warning">{{ advertenciaCampo(gastoForm, 'obraId', 'select') }}</small></label>
-              <label>Categoria<select formControlName="categoriaGastoId"><option [ngValue]="null" disabled>Selecciona una categoria</option>@for (categoria of categoriasFormularioGasto(); track categoria.id) {<option [ngValue]="categoria.id" [disabled]="categoria.estado === 'inactivo' && gastoForm.controls.categoriaGastoId.value !== categoria.id">{{ categoria.nombre }}{{ categoria.estado === 'inactivo' ? ' (Inactiva)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo(gastoForm, 'categoriaGastoId', 'select') }}</small></label>
-              <label>Monto<input type="number" min="0.01" step="0.01" formControlName="monto" /><small class="field-warning">{{ advertenciaCampo(gastoForm, 'monto') }}</small></label>
-              <label>Fecha<input type="date" formControlName="fecha" /><small class="field-warning">{{ advertenciaCampo(gastoForm, 'fecha') }}</small></label>
-              <label class="form-state-field">Estado<button type="button" class="state-toggle form-state-toggle" [class.active]="gastoForm.controls.estado.value === 'pagado'" [class.inactive]="gastoForm.controls.estado.value === 'pendiente'" [attr.aria-pressed]="gastoForm.controls.estado.value === 'pagado'" (click)="alternarEstadoGastoFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ gastoForm.controls.estado.value === 'pagado' ? 'Pagado' : 'Pendiente' }}</span></button></label>
-              @if (errorFormularioApi()) {<p class="form-api-warning span-2" role="alert">{{ errorFormularioApi() }}</p>}
-              <footer><button type="button" class="ghost-button" [disabled]="formularioEnviando() === 'gasto'" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="formularioEnviando() === 'gasto'">{{ formularioEnviando() === 'gasto' ? 'Guardando...' : (gastoEditandoId() ? 'Guardar cambios' : 'Guardar gasto') }}</button></footer>
-            </form>
-          } @else if (modalActivo() === 'ingreso') {
-            <h2>{{ ingresoEditandoId() ? 'Editar ingreso' : 'Registrar ingreso' }}</h2>
-            <form [formGroup]="ingresoForm" (ngSubmit)="guardarIngreso()" class="form-grid" [class.form-submitting]="formularioEnviando() === 'ingreso'" [attr.aria-busy]="formularioEnviando() === 'ingreso'" [attr.inert]="formularioEnviando() === 'ingreso' ? '' : null">
-              <label>Obra<select formControlName="obraId" (change)="seleccionarObraIngresoFormulario($any($event.target).value)"><option [ngValue]="null" disabled>Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select><small class="field-warning">{{ advertenciaCampo(ingresoForm, 'obraId', 'select') }}</small></label>
-              <label>Cliente<select formControlName="clienteId"><option [ngValue]="null" disabled>{{ clientesIngresoDisponibles().length ? 'Selecciona un cliente' : 'La obra no tiene clientes asociados' }}</option>@for (cliente of clientesIngresoDisponibles(); track cliente.id) {<option [ngValue]="cliente.id" [disabled]="cliente.estado === 'inactivo' && ingresoForm.controls.clienteId.value !== cliente.id">{{ nombreCliente(cliente) }}{{ cliente.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo(ingresoForm, 'clienteId', 'select') }}</small></label>
-              <label>Tipo<select formControlName="tipoIngresoId"><option [ngValue]="null" disabled>Selecciona un tipo</option>@for (tipo of tiposFormularioIngreso(); track tipo.id) {<option [ngValue]="tipo.id" [disabled]="tipo.estado === 'inactivo' && ingresoForm.controls.tipoIngresoId.value !== tipo.id">{{ tipo.nombre }}{{ tipo.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo(ingresoForm, 'tipoIngresoId', 'select') }}</small></label>
-              <label>Monto<input type="number" min="0.01" step="0.01" formControlName="monto" /><small class="field-warning">{{ advertenciaCampo(ingresoForm, 'monto') }}</small></label>
-              <label>Fecha<input type="date" formControlName="fecha" /><small class="field-warning">{{ advertenciaCampo(ingresoForm, 'fecha') }}</small></label>
-              <label class="form-state-field">Estado<button type="button" class="state-toggle form-state-toggle" [class.active]="ingresoForm.controls.estado.value === 'pagado'" [class.inactive]="ingresoForm.controls.estado.value === 'pendiente'" [attr.aria-pressed]="ingresoForm.controls.estado.value === 'pagado'" (click)="alternarEstadoIngresoFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ ingresoForm.controls.estado.value === 'pagado' ? 'Pagado' : 'Pendiente' }}</span></button></label>
-              @if (errorFormularioApi()) {<p class="form-api-warning span-2" role="alert">{{ errorFormularioApi() }}</p>}
-              <footer><button type="button" class="ghost-button" [disabled]="formularioEnviando() === 'ingreso'" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="formularioEnviando() === 'ingreso'">{{ formularioEnviando() === 'ingreso' ? 'Guardando...' : (ingresoEditandoId() ? 'Guardar cambios' : 'Guardar ingreso') }}</button></footer>
             </form>
           }
         </article>

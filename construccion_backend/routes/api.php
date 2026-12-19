@@ -1,13 +1,17 @@
 <?php
 
 use App\Http\Controllers\Api\AutenticacionController;
+use App\Http\Controllers\Api\ArchivoController;
 use App\Http\Controllers\Api\CatalogoController;
+use App\Http\Controllers\Api\CalculoObraController;
 use App\Http\Controllers\Api\GastoController;
 use App\Http\Controllers\Api\IngresoController;
 use App\Http\Controllers\Api\ObraController;
 use App\Http\Controllers\Api\PlanillaController;
+use App\Http\Controllers\Api\PresupuestoPlanoController;
 use App\Http\Controllers\Api\ReportesController;
 use App\Http\Controllers\Api\TrabajadorController;
+use App\Http\Controllers\Api\TrabajoAdicionalController;
 use App\Http\Middleware\AutenticarApiToken;
 use Illuminate\Support\Facades\Route;
 
@@ -22,6 +26,8 @@ Route::prefix('v1')->group(function (): void {
 
     Route::middleware(AutenticarApiToken::class)->group(function (): void {
         Route::get('/dashboard/resumen', [ReportesController::class, 'dashboard']);
+        Route::get('/archivo', [ArchivoController::class, 'index']);
+        Route::patch('/archivo/{tipo}/{id}/restaurar', [ArchivoController::class, 'restore']);
         Route::get('/usuarios', [AutenticacionController::class, 'usuarios']);
         Route::get('/obras', [ObraController::class, 'obras']);
         Route::post('/obras', [ObraController::class, 'crearObra']);
@@ -30,6 +36,25 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/obras/{id}/trabajadores', [ObraController::class, 'actualizarTrabajadoresObra']);
         Route::patch('/obras/{id}/estado', [ObraController::class, 'actualizarEstadoObra']);
         Route::delete('/obras/{id}', [ObraController::class, 'eliminarObra']);
+        Route::get('/trabajos-adicionales', [TrabajoAdicionalController::class, 'index']);
+        Route::post('/trabajos-adicionales', [TrabajoAdicionalController::class, 'store']);
+        Route::put('/trabajos-adicionales/{id}', [TrabajoAdicionalController::class, 'update']);
+        Route::delete('/trabajos-adicionales/{id}', [TrabajoAdicionalController::class, 'destroy']);
+        Route::get('/calculos-obra', [CalculoObraController::class, 'index']);
+        Route::post('/calculos-obra/simular', [CalculoObraController::class, 'simulate']);
+        Route::post('/calculos-obra', [CalculoObraController::class, 'store']);
+        Route::put('/calculos-obra/{id}', [CalculoObraController::class, 'update']);
+        Route::delete('/calculos-obra/{id}', [CalculoObraController::class, 'destroy']);
+        Route::get('/analisis-planos', [PresupuestoPlanoController::class, 'index']);
+        Route::post('/analisis-planos', [PresupuestoPlanoController::class, 'store']);
+        Route::get('/analisis-planos/{id}', [PresupuestoPlanoController::class, 'show']);
+        Route::get('/analisis-planos/{id}/archivo', [PresupuestoPlanoController::class, 'archivo']);
+        Route::post('/analisis-planos/{id}/reanalizar', [PresupuestoPlanoController::class, 'reanalizar']);
+        Route::put('/analisis-planos/{id}/metrados', [PresupuestoPlanoController::class, 'actualizarMetrados']);
+        Route::post('/analisis-planos/{id}/confirmar', [PresupuestoPlanoController::class, 'confirmar']);
+        Route::post('/analisis-planos/{id}/presupuesto', [PresupuestoPlanoController::class, 'generarPresupuesto']);
+        Route::delete('/analisis-planos/{id}', [PresupuestoPlanoController::class, 'archivar']);
+        Route::put('/presupuestos-planos/{id}', [PresupuestoPlanoController::class, 'actualizarPresupuesto']);
         Route::get('/trabajadores', [TrabajadorController::class, 'index']);
         Route::post('/trabajadores', [TrabajadorController::class, 'store']);
         Route::put('/trabajadores/{id}', [TrabajadorController::class, 'update']);

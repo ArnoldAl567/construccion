@@ -5,11 +5,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
-import { Cargo, CategoriaGasto, Cliente, DatosClientesObra, DatosGasto, DatosIngreso, DatosObra, DatosTrabajador, DatosTrabajadoresObra, EstadoObra, Gasto, Ingreso, Obra, Planilla, PlanillaDetalle, TipoIngreso, Trabajador } from '../../nucleo/modelos/construccion.model';
+import { Cargo, CategoriaGasto, Cliente, DatosClientesObra, DatosTrabajadoresObra, Obra, Planilla, PlanillaDetalle, RegistroArchivado, TipoIngreso, Trabajador, TrabajoAdicional } from '../../nucleo/modelos/construccion.model';
 import { AutenticacionService } from '../../nucleo/servicios/autenticacion.service';
 import { DatosConstruccionService, VistaDatos } from '../../nucleo/servicios/datos-construccion.service';
 import { PlanillaPdfSemana, PlanillasPdfService } from '../../nucleo/servicios/planillas-pdf.service';
 import { TemaService } from '../../nucleo/servicios/tema.service';
+import { SolicitudesFormularioService } from '../../nucleo/servicios/solicitudes-formulario.service';
 import { DashboardComponent } from '../dashboard/dashboard';
 import { GastosComponent } from '../gastos/gastos';
 import { IngresosComponent } from '../ingresos/ingresos';
@@ -17,10 +18,14 @@ import { ObrasComponent } from '../obras/obras';
 import { PlanillasComponent } from '../planillas/planillas';
 import { ReportesComponent } from '../reportes/reportes';
 import { TrabajadoresComponent } from '../trabajadores/trabajadores';
+import { CalculadoraComponent } from '../calculadora/calculadora';
+import { PresupuestosPlanosComponent } from '../presupuestos/presupuestos';
 
 type Vista =
   | 'dashboard'
   | 'obras'
+  | 'calculadora'
+  | 'presupuestos'
   | 'mantenedor'
   | 'trabajadores'
   | 'cargos'
@@ -29,6 +34,7 @@ type Vista =
   | 'obras-trabajadores'
   | 'categorias-gasto'
   | 'tipos-ingreso'
+  | 'archivo'
   | 'planillas'
   | 'gastos'
   | 'ingresos'
@@ -38,21 +44,9 @@ type Vista =
   | 'portal-trabajador'
   | 'portal-cliente';
 
-type VistaMantenedor = 'trabajadores' | 'cargos' | 'clientes' | 'obras-clientes' | 'obras-trabajadores' | 'categorias-gasto' | 'tipos-ingreso';
-type ModalActivo = 'obra' | 'clientes-obra' | 'trabajadores-obra' | 'eliminar-obra' | 'confirmar-eliminar' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'planilla' | 'planilla-detalle' | 'gasto' | 'ingreso';
-type FormularioPrincipal = 'obra' | 'trabajador' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso' | 'gasto' | 'ingreso';
-
-interface ResumenEliminacionObra {
-  planillasCantidad: number;
-  planillasTotal: number;
-  gastosCantidad: number;
-  gastosTotal: number;
-  ingresosCantidad: number;
-  ingresosTotal: number;
-  otrosRegistros: number;
-  totalRegistros: number;
-  puedeEliminar: boolean;
-}
+type VistaMantenedor = 'trabajadores' | 'cargos' | 'clientes' | 'obras-clientes' | 'obras-trabajadores' | 'categorias-gasto' | 'tipos-ingreso' | 'archivo';
+type ModalActivo = 'clientes-obra' | 'trabajadores-obra' | 'confirmar-eliminar' | 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso';
+type FormularioPrincipal = 'cargo' | 'cliente' | 'categoria-gasto' | 'tipo-ingreso';
 
 interface ConfirmacionEliminacion {
   titulo: string;
@@ -113,6 +107,10 @@ const ICONOS: Record<string, string> = {
     '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>',
   trash:
     '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 15H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>',
+  archive:
+    '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8"/><path d="M9 12h6"/></svg>',
+  restore:
+    '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
   globe:
     '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
   sun:
@@ -135,7 +133,7 @@ const ICONOS: Record<string, string> = {
 
 @Component({
   selector: 'app-panel',
-  imports: [CommonModule, ReactiveFormsModule, DashboardComponent, ObrasComponent, TrabajadoresComponent, PlanillasComponent, GastosComponent, IngresosComponent, ReportesComponent],
+  imports: [CommonModule, ReactiveFormsModule, DashboardComponent, ObrasComponent, CalculadoraComponent, PresupuestosPlanosComponent, TrabajadoresComponent, PlanillasComponent, GastosComponent, IngresosComponent, ReportesComponent],
   templateUrl: './panel.html',
 })
 export class PanelComponent {
@@ -146,6 +144,7 @@ export class PanelComponent {
   private readonly auth = inject(AutenticacionService);
   private readonly tema = inject(TemaService);
   private readonly planillasPdf = inject(PlanillasPdfService);
+  private readonly solicitudesFormulario = inject(SolicitudesFormularioService);
   readonly datos = inject(DatosConstruccionService);
 
   readonly temaOscuro = this.tema.oscuro;
@@ -161,7 +160,6 @@ export class PanelComponent {
   readonly formularioEnviando = signal<FormularioPrincipal | null>(null);
   readonly errorFormularioApi = signal('');
   readonly busqueda = signal('');
-  readonly obraEditandoId = signal<number | null>(null);
   readonly obraClientesEditandoId = signal<number | null>(null);
   readonly clienteIdsObra = signal<number[]>([]);
   readonly clientePrincipalObraId = signal<number | null>(null);
@@ -171,9 +169,7 @@ export class PanelComponent {
   readonly trabajadorIdsObra = signal<number[]>([]);
   readonly asignacionTrabajadoresEnviando = signal(false);
   readonly errorAsignacionTrabajadores = signal('');
-  readonly obraEliminandoId = signal<number | null>(null);
   readonly obraDetalleId = signal<number | null>(null);
-  readonly trabajadorEditandoId = signal<number | null>(null);
   readonly mantenedorTab = signal<VistaMantenedor>('trabajadores');
   readonly mantenedorMenuAbierto = signal(false);
   readonly gastosMantenedorAbierto = signal(false);
@@ -182,29 +178,13 @@ export class PanelComponent {
   readonly clienteEditandoId = signal<number | null>(null);
   readonly categoriaGastoEditandoId = signal<number | null>(null);
   readonly tipoIngresoEditandoId = signal<number | null>(null);
-  readonly diasPlanilla = signal<Record<number, number>>({});
-  readonly horasExtrasPlanilla = signal<Record<number, number>>({});
-  readonly planillaRangoVersion = signal(0);
-  readonly errorPeriodoPlanilla = signal('');
-  readonly planillaDetalle = signal<PlanillaDetalle | null>(null);
-  readonly planillaEditandoId = signal<number | null>(null);
   readonly obraPlanillasSeleccionadaId = signal<number | null>(null);
   readonly modoVistaPlanillas = signal<'resumen' | 'detalle'>('resumen');
-  readonly detallesPlanillasVista = signal<Record<number, PlanillaDetalle>>({});
-  readonly cargandoDetallesPlanillas = signal(false);
-  readonly errorDetallesPlanillas = signal(false);
-  readonly obraGastosSeleccionadaId = signal<number | null>(null);
-  readonly gastoEditandoId = signal<number | null>(null);
-  readonly obraIngresosSeleccionadaId = signal<number | null>(null);
-  readonly ingresoEditandoId = signal<number | null>(null);
-  readonly limiteDiasPlanilla = 8;
-  readonly diasBasePlanilla = 6;
+  private readonly diasBasePlanilla = 6;
 
   readonly tiposIngreso = computed(() => this.datos.tiposIngreso().filter((tipo) => tipo.estado === 'activo'));
   readonly clientesActivos = computed(() => this.datos.clientes().filter((cliente) => cliente.estado === 'activo'));
-  readonly cargosFormularioTrabajador = computed(() => this.datos.cargos());
   readonly categoriasFormularioGasto = computed(() => this.datos.categoriasGasto());
-  readonly clientesFormularioObra = computed(() => this.datos.clientes());
   readonly tiposFormularioIngreso = computed(() => this.datos.tiposIngreso());
   readonly obraClientesEditando = computed(() =>
     this.datos.obras().find((obra) => obra.id === this.obraClientesEditandoId()) ?? null,
@@ -216,6 +196,8 @@ export class PanelComponent {
   readonly menu: { vista: Vista; icono: string; etiqueta: string }[] = [
     { vista: 'dashboard', icono: 'grid', etiqueta: 'Dashboard' },
     { vista: 'obras', icono: 'helmet', etiqueta: 'Obras' },
+    { vista: 'calculadora', icono: 'calc', etiqueta: 'Calculadora' },
+    { vista: 'presupuestos', icono: 'doc', etiqueta: 'Presupuestos' },
     { vista: 'mantenedor', icono: 'nodes', etiqueta: 'Mantenedor' },
     { vista: 'planillas', icono: 'doc', etiqueta: 'Planillas' },
     { vista: 'gastos', icono: 'down', etiqueta: 'Gastos' },
@@ -224,26 +206,6 @@ export class PanelComponent {
     { vista: 'usuarios', icono: 'nodes', etiqueta: 'Usuarios y roles' },
     { vista: 'configuracion', icono: 'gear', etiqueta: 'Configuración' },
   ];
-
-  readonly obraForm = this.fb.nonNullable.group({
-    codigo: ['', Validators.required],
-    nombre: ['', Validators.required],
-    clientePrincipalId: [null as number | null],
-    ubicacion: ['', Validators.required],
-    presupuesto: [null as number | null, [Validators.required, Validators.min(0)]],
-    avance: [0, [Validators.required, Validators.min(0), Validators.max(100)]],
-    estado: ['en_ejecucion' as EstadoObra, Validators.required],
-    fechaInicio: ['', Validators.required],
-    fechaFin: ['', Validators.required],
-  });
-
-  readonly trabajadorForm = this.fb.nonNullable.group({
-    nombres: ['', Validators.required],
-    apellidos: ['', Validators.required],
-    dni: ['', [Validators.required, Validators.pattern(/^\d{8}$/)]],
-    cargoId: [null as number | null, Validators.required],
-    estado: ['activo' as Trabajador['estado'], Validators.required],
-  });
 
   readonly cargoForm = this.fb.nonNullable.group({
     nombre: ['', Validators.required],
@@ -269,48 +231,6 @@ export class PanelComponent {
     estado: ['activo' as TipoIngreso['estado'], Validators.required],
   });
 
-  readonly planillaForm = this.fb.nonNullable.group({
-    obraId: [1, Validators.required],
-    fechaInicio: ['', Validators.required],
-    fechaFin: ['', Validators.required],
-  });
-
-  readonly gastoForm = this.fb.nonNullable.group({
-    obraId: [null as number | null, Validators.required],
-    categoriaGastoId: [null as number | null, Validators.required],
-    descripcion: ['', Validators.required],
-    monto: [null as number | null, [Validators.required, Validators.min(0.01)]],
-    fecha: ['', Validators.required],
-    estado: ['pendiente' as Gasto['estado'], Validators.required],
-  });
-
-  readonly ingresoForm = this.fb.nonNullable.group({
-    obraId: [null as number | null, Validators.required],
-    clienteId: [null as number | null, Validators.required],
-    tipoIngresoId: [null as number | null, Validators.required],
-    monto: [null as number | null, [Validators.required, Validators.min(0.01)]],
-    fecha: ['', Validators.required],
-    estado: ['pendiente' as Ingreso['estado'], Validators.required],
-  });
-
-  readonly etiquetasObraForm: Record<string, string> = {
-    codigo: 'Codigo',
-    nombre: 'Nombre',
-    clientePrincipalId: 'Cliente principal',
-    ubicacion: 'Ubicacion',
-    presupuesto: 'Presupuesto',
-    avance: 'Avance',
-    fechaInicio: 'Inicio',
-    fechaFin: 'Fin estimado',
-  };
-
-  readonly etiquetasTrabajadorForm: Record<string, string> = {
-    nombres: 'Nombres',
-    apellidos: 'Apellidos',
-    dni: 'DNI',
-    cargoId: 'Cargo',
-  };
-
   readonly etiquetasCargoForm: Record<string, string> = {
     nombre: 'Nombre del cargo',
     sueldo: 'Sueldo',
@@ -330,28 +250,6 @@ export class PanelComponent {
     nombre: 'Nombre',
   };
 
-  readonly etiquetasPlanillaForm: Record<string, string> = {
-    obraId: 'Obra',
-    fechaInicio: 'Fecha de inicio',
-    fechaFin: 'Fecha fin',
-  };
-
-  readonly etiquetasGastoForm: Record<string, string> = {
-    descripcion: 'Descripcion',
-    obraId: 'Obra',
-    categoriaGastoId: 'Categoria',
-    monto: 'Monto',
-    fecha: 'Fecha',
-  };
-
-  readonly etiquetasIngresoForm: Record<string, string> = {
-    obraId: 'Obra',
-    clienteId: 'Cliente',
-    tipoIngresoId: 'Tipo',
-    monto: 'Monto',
-    fecha: 'Fecha',
-  };
-
   readonly obraPlanillasSeleccionada = computed(() => {
     const obras = this.datos.obras();
     const seleccionadaId = this.obraPlanillasSeleccionadaId();
@@ -360,114 +258,6 @@ export class PanelComponent {
     }
     return obras.find((obra) => obra.id === seleccionadaId) ?? null;
   });
-  readonly planillasFiltradas = computed(() => {
-    const obra = this.obraPlanillasSeleccionada();
-    if (!obra) {
-      return this.datos.planillas();
-    }
-    return this.datos.planillas().filter((planilla) => planilla.obraId === obra.id);
-  });
-  readonly planillasResumen = computed(() => {
-    const planillas = this.planillasFiltradas();
-    return {
-      total: planillas.length,
-      pendientes: planillas.filter((planilla) => planilla.estado.toLowerCase() === 'pendiente').length,
-      aprobadas: planillas.filter((planilla) => this.estadoPlanillaPagada(planilla)).length,
-      monto: planillas.reduce((total, planilla) => total + planilla.total, 0),
-    };
-  });
-  readonly trabajadoresPlanilla = computed(() => {
-    this.planillaRangoVersion();
-    const obraId = Number(this.planillaForm.controls.obraId.value);
-    const trabajadorIds = this.datos.obras().find((obra) => obra.id === obraId)?.trabajadorIds ?? [];
-
-    return this.datos.trabajadores().filter(
-      (trabajador) => trabajador.estado === 'activo' && trabajadorIds.includes(trabajador.id),
-    );
-  });
-  readonly diasMaximosPlanilla = computed(() => {
-    this.planillaRangoVersion();
-    const { fechaInicio, fechaFin } = this.planillaForm.getRawValue();
-    return this.diasEntreFechas(fechaInicio, fechaFin);
-  });
-  readonly advertenciaPeriodoPlanilla = computed(() => {
-    this.planillaRangoVersion();
-    const errorServidor = this.errorPeriodoPlanilla();
-    if (errorServidor) {
-      return errorServidor;
-    }
-
-    const { obraId, fechaInicio, fechaFin } = this.planillaForm.getRawValue();
-    if (!obraId || !fechaInicio || !fechaFin || fechaFin < fechaInicio) {
-      return '';
-    }
-
-    const planillaEditandoId = this.planillaEditandoId();
-    const conflicto = this.datos.planillas().find((planilla) => {
-      const inicioExistente = (planilla.fechaInicio ?? '').slice(0, 10);
-      const finExistente = (planilla.fechaFin ?? '').slice(0, 10);
-      return planilla.obraId === Number(obraId)
-        && planilla.id !== planillaEditandoId
-        && inicioExistente !== ''
-        && finExistente !== ''
-        && inicioExistente <= fechaFin
-        && finExistente >= fechaInicio;
-    });
-
-    return conflicto
-      ? `El rango seleccionado ya fue utilizado en ${conflicto.periodo}. Selecciona otras fechas.`
-      : '';
-  });
-  readonly totalPlanillaPreview = computed(() =>
-    this.trabajadoresPlanilla().reduce((total, trabajador) => {
-      const dias = this.diasPlanilla()[trabajador.id] ?? 0;
-      const horasExtras = this.horasExtrasPlanilla()[trabajador.id] ?? 0;
-      return total + this.subtotalPlanillaTrabajador(trabajador, dias, horasExtras);
-    }, 0),
-  );
-  readonly trabajadoresIncluidosPlanilla = computed(() =>
-    this.trabajadoresPlanilla().filter((trabajador) => (this.diasPlanilla()[trabajador.id] ?? 0) > 0 || (this.horasExtrasPlanilla()[trabajador.id] ?? 0) > 0).length,
-  );
-  readonly obraEliminando = computed(() => {
-    const id = this.obraEliminandoId();
-    return id ? this.datos.obras().find((obra) => obra.id === id) ?? null : null;
-  });
-  readonly resumenEliminacionObra = computed<ResumenEliminacionObra>(() => {
-    const obra = this.obraEliminando();
-    if (!obra) {
-      return {
-        planillasCantidad: 0,
-        planillasTotal: 0,
-        gastosCantidad: 0,
-        gastosTotal: 0,
-        ingresosCantidad: 0,
-        ingresosTotal: 0,
-        otrosRegistros: 0,
-        totalRegistros: 0,
-        puedeEliminar: false,
-      };
-    }
-
-    const planillas = this.datos.planillas().filter((planilla) => planilla.obraId === obra.id);
-    const gastos = this.datos.gastos().filter((gasto) => gasto.obraId === obra.id);
-    const ingresos = this.datos.ingresos().filter((ingreso) => ingreso.obraId === obra.id);
-    const sumar = <T extends { monto?: number; total?: number }>(items: T[]) =>
-      items.reduce((total, item) => total + Number(item.monto ?? item.total ?? 0), 0);
-    const totalRegistros = planillas.length + gastos.length + ingresos.length;
-
-    return {
-      planillasCantidad: planillas.length,
-      planillasTotal: sumar(planillas),
-      gastosCantidad: gastos.length,
-      gastosTotal: sumar(gastos),
-      ingresosCantidad: ingresos.length,
-      ingresosTotal: sumar(ingresos),
-      otrosRegistros: 0,
-      totalRegistros,
-      puedeEliminar: totalRegistros === 0,
-    };
-  });
-
   constructor() {
     this.route.data.subscribe((data) => {
       const vistaRuta = data['vista'] as Vista | undefined;
@@ -538,6 +328,8 @@ export class PanelComponent {
     const rutas: Partial<Record<Vista, string>> = {
       dashboard: '/dashboard',
       obras: '/obras',
+      calculadora: '/calculadora',
+      presupuestos: '/presupuestos',
       mantenedor: '/mantenedor/trabajadores',
       trabajadores: '/mantenedor/trabajadores',
       cargos: '/mantenedor/cargos',
@@ -546,6 +338,7 @@ export class PanelComponent {
       'obras-trabajadores': '/mantenedor/obras-trabajadores',
       'categorias-gasto': '/mantenedor/categorias-gasto',
       'tipos-ingreso': '/mantenedor/tipos-ingreso',
+      archivo: '/mantenedor/archivo',
       planillas: '/planillas',
       gastos: '/gastos',
       ingresos: '/ingresos',
@@ -556,14 +349,8 @@ export class PanelComponent {
     return rutas[vista] ?? '/dashboard';
   }
 
-  abrirModal(tipo: Exclude<ModalActivo, 'eliminar-obra' | 'confirmar-eliminar' | 'planilla-detalle'>): void {
+  abrirModal(tipo: Exclude<ModalActivo, 'confirmar-eliminar'>): void {
     this.errorFormularioApi.set('');
-    if (tipo === 'trabajador') {
-      this.prepararNuevoTrabajador();
-    }
-    if (tipo === 'obra') {
-      this.prepararNuevaObra();
-    }
     if (tipo === 'cargo') {
       this.prepararNuevoCargo();
     }
@@ -576,15 +363,6 @@ export class PanelComponent {
     if (tipo === 'tipo-ingreso') {
       this.prepararNuevoTipoIngreso();
     }
-    if (tipo === 'planilla') {
-      this.prepararNuevaPlanilla();
-    }
-    if (tipo === 'gasto') {
-      this.prepararNuevoGasto();
-    }
-    if (tipo === 'ingreso') {
-      this.prepararNuevoIngreso();
-    }
     this.modalActivo.set(tipo);
   }
 
@@ -592,7 +370,6 @@ export class PanelComponent {
     this.modalActivo.set(null);
     this.confirmacionEliminar.set(null);
     this.errorFormularioApi.set('');
-    this.obraEditandoId.set(null);
     this.obraClientesEditandoId.set(null);
     this.clienteIdsObra.set([]);
     this.clientePrincipalObraId.set(null);
@@ -600,16 +377,10 @@ export class PanelComponent {
     this.obraTrabajadoresEditandoId.set(null);
     this.trabajadorIdsObra.set([]);
     this.errorAsignacionTrabajadores.set('');
-    this.obraEliminandoId.set(null);
-    this.trabajadorEditandoId.set(null);
     this.cargoEditandoId.set(null);
     this.clienteEditandoId.set(null);
     this.categoriaGastoEditandoId.set(null);
     this.tipoIngresoEditandoId.set(null);
-    this.planillaEditandoId.set(null);
-    this.errorPeriodoPlanilla.set('');
-    this.gastoEditandoId.set(null);
-    this.ingresoEditandoId.set(null);
   }
 
   confirmarEliminacion(): void {
@@ -631,54 +402,6 @@ export class PanelComponent {
     this.modalActivo.set('confirmar-eliminar');
   }
 
-  guardarObra(): void {
-    if (this.formularioEnviando()) {
-      return;
-    }
-    this.prepararValidacionApi(this.obraForm);
-    if (!this.validarFormulario(this.obraForm, '')) {
-      return;
-    }
-    const formulario = this.obraForm.getRawValue();
-    if (formulario.fechaFin < formulario.fechaInicio) {
-      this.establecerErrorCampo(this.obraForm, 'fechaFin', 'La fecha fin debe ser igual o posterior a la fecha de inicio.');
-      return;
-    }
-    const datos: DatosObra = {
-      codigo: formulario.codigo.trim(),
-      nombre: formulario.nombre.trim(),
-      clientePrincipalId: formulario.clientePrincipalId === null
-        ? null
-        : Number(formulario.clientePrincipalId),
-      ubicacion: formulario.ubicacion.trim(),
-      presupuesto: Number(formulario.presupuesto),
-      avance: Number(formulario.avance),
-      estado: formulario.estado,
-      fechaInicio: formulario.fechaInicio,
-      fechaFin: formulario.fechaFin,
-    };
-    const obraId = this.obraEditandoId();
-    const solicitud = obraId
-      ? this.datos.actualizarObra(obraId, datos)
-      : this.datos.crearObra(datos);
-
-    this.formularioEnviando.set('obra');
-    solicitud.pipe(
-      finalize(() => this.formularioEnviando.set(null)),
-    ).subscribe({
-      next: (mensaje) => {
-        this.cerrarModal();
-        this.vista.set('obras');
-        this.mostrarMensaje(mensaje || (obraId ? 'Obra actualizada correctamente.' : 'Obra creada correctamente.'));
-      },
-      error: (error) => this.aplicarErroresApiFormulario(
-        this.obraForm,
-        error,
-        obraId ? 'No se pudo actualizar la obra.' : 'No se pudo crear la obra.',
-      ),
-    });
-  }
-
   verObra(obra: Obra): void {
     this.menuUsuarioAbierto.set(false);
     this.menuMovilAbierto.set(false);
@@ -689,73 +412,35 @@ export class PanelComponent {
     });
   }
 
+  registrarCobroObra(obra: Obra): void {
+    this.solicitudesFormulario.solicitarIngreso({
+      obraId: obra.id,
+      clienteId: this.clientePredeterminadoObra(obra),
+      estado: 'pagado',
+      trabajoAdicionalId: null,
+    });
+    this.navegar('ingresos');
+  }
+
+  registrarCobroTrabajoAdicional(adicional: TrabajoAdicional): void {
+    const obra = this.datos.obras().find((item) => item.id === adicional.obraId);
+    if (!obra) {
+      return;
+    }
+    this.solicitudesFormulario.solicitarIngreso({
+      obraId: obra.id,
+      clienteId: adicional.clienteId,
+      monto: adicional.saldo,
+      estado: 'pagado',
+      trabajoAdicionalId: adicional.id,
+      observacion: `Cobro por adicional: ${adicional.descripcion}`,
+    });
+    this.navegar('ingresos');
+  }
+
   volverListadoObras(): void {
     this.vistaDetalleObra.set(false);
     this.obraDetalleId.set(null);
-  }
-
-  prepararNuevaObra(): void {
-    this.obraEditandoId.set(null);
-    this.obraForm.reset({
-      codigo: '', nombre: '', clientePrincipalId: null, ubicacion: '', presupuesto: null,
-      avance: 0, estado: 'en_ejecucion', fechaInicio: '', fechaFin: '',
-    });
-  }
-
-  editarObra(obra: Obra): void {
-    this.obraEditandoId.set(obra.id);
-    this.obraForm.reset({
-      codigo: obra.codigo,
-      nombre: obra.nombre,
-      clientePrincipalId: obra.clientePrincipalId,
-      ubicacion: obra.ubicacion,
-      presupuesto: obra.presupuesto,
-      avance: obra.avance,
-      estado: obra.estado,
-      fechaInicio: obra.fechaInicio,
-      fechaFin: obra.fechaFin,
-    });
-    this.modalActivo.set('obra');
-  }
-
-  eliminarObra(obra: Obra): void {
-    this.obraEliminandoId.set(obra.id);
-    this.modalActivo.set('eliminar-obra');
-  }
-
-  confirmarEliminarObra(): void {
-    const obra = this.obraEliminando();
-    const resumen = this.resumenEliminacionObra();
-    if (!obra) {
-      this.cerrarModal();
-      return;
-    }
-    if (!resumen.puedeEliminar) {
-      this.mostrarMensaje('No se puede eliminar una obra con historial. Cambiala a Finalizada para conservar sus registros.');
-      return;
-    }
-    this.datos.eliminarObra(obra.id).subscribe({
-      next: (mensaje) => {
-        this.cerrarModal();
-        this.mostrarMensaje(mensaje);
-      },
-      error: (error: { error?: { mensaje?: string } }) => {
-        this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo eliminar la obra.');
-      },
-    });
-  }
-
-  alternarEstadoObra(obra: Obra): void {
-    const nuevoEstado: EstadoObra = obra.estado === 'finalizada' ? 'en_ejecucion' : 'finalizada';
-    this.datos.cambiarEstadoObra(obra.id, nuevoEstado).subscribe({
-      next: () => this.mostrarMensaje(`La obra ${obra.nombre} ahora esta ${nuevoEstado === 'finalizada' ? 'finalizada' : 'activa'}.`),
-      error: () => this.mostrarMensaje('No se pudo cambiar el estado de la obra.'),
-    });
-  }
-
-  alternarEstadoObraFormulario(): void {
-    const estado = this.obraForm.controls.estado.value;
-    this.obraForm.controls.estado.setValue(estado === 'finalizada' ? 'en_ejecucion' : 'finalizada');
   }
 
   administrarClientesObra(obra: Obra): void {
@@ -879,129 +564,7 @@ export class PanelComponent {
     });
   }
 
-  guardarTrabajador(): void {
-    if (this.formularioEnviando()) {
-      return;
-    }
-    this.prepararValidacionApi(this.trabajadorForm);
-    if (!this.validarFormulario(this.trabajadorForm, '')) {
-      return;
-    }
-    const trabajadorId = this.trabajadorEditandoId();
-    const formulario = this.trabajadorForm.getRawValue();
-    const datos: DatosTrabajador = {
-      nombres: formulario.nombres.trim(),
-      apellidos: formulario.apellidos.trim(),
-      dni: formulario.dni,
-      cargoId: Number(formulario.cargoId),
-      estado: formulario.estado,
-    };
-    const solicitud = trabajadorId
-      ? this.datos.actualizarTrabajador(trabajadorId, datos)
-      : this.datos.crearTrabajador(datos);
-
-    this.formularioEnviando.set('trabajador');
-    solicitud.pipe(
-      finalize(() => this.formularioEnviando.set(null)),
-    ).subscribe({
-      next: (mensaje) => {
-        this.cerrarModal();
-        this.vista.set('trabajadores');
-        this.mantenedorTab.set('trabajadores');
-        this.mantenedorMenuAbierto.set(true);
-        this.mostrarMensaje(mensaje || (trabajadorId ? 'Trabajador actualizado correctamente.' : 'Trabajador registrado correctamente.'));
-      },
-      error: (error) => this.aplicarErroresApiFormulario(
-        this.trabajadorForm,
-        error,
-        trabajadorId ? 'No se pudo actualizar el trabajador.' : 'No se pudo registrar el trabajador.',
-      ),
-    });
-  }
-
-  editarTrabajador(trabajador: Trabajador): void {
-    this.trabajadorEditandoId.set(trabajador.id);
-    this.trabajadorForm.reset({
-      nombres: trabajador.nombres,
-      apellidos: trabajador.apellidos,
-      dni: trabajador.dni,
-      cargoId: trabajador.cargoId,
-      estado: trabajador.estado,
-    });
-    this.modalActivo.set('trabajador');
-  }
-
-  eliminarTrabajador(trabajador: Trabajador): void {
-    const apariciones = trabajador.aparicionesPlanillas ?? 0;
-    const tieneHistorial = trabajador.tieneHistorial || apariciones > 0;
-
-    if (tieneHistorial) {
-      const detalleHistorial = `${apariciones} ${apariciones === 1 ? 'planilla' : 'planillas'}`;
-
-      if (trabajador.estado === 'inactivo') {
-        this.abrirConfirmacionEliminar({
-          titulo: 'Trabajador protegido',
-          elemento: this.nombreCompletoTrabajador(trabajador),
-          detalle: `DNI ${trabajador.dni} - ${detalleHistorial}`,
-          advertencia: 'No puede eliminarse porque tiene historial. El trabajador ya se encuentra inactivo y sus registros se conservaran.',
-          confirmarTexto: 'Cerrar',
-          soloInformativo: true,
-        });
-        return;
-      }
-
-      this.abrirConfirmacionEliminar({
-        titulo: 'Desactivar trabajador',
-        elemento: this.nombreCompletoTrabajador(trabajador),
-        detalle: `DNI ${trabajador.dni} - ${detalleHistorial}`,
-        advertencia: 'Tiene historial asociado y no puede eliminarse. Se pasara a Inactivo para conservar sus planillas.',
-        confirmarTexto: 'Pasar a inactivo',
-        accion: () => {
-          this.datos.cambiarEstadoTrabajador(trabajador.id, 'inactivo').subscribe({
-            next: () => {
-              this.cerrarModal();
-              this.mostrarMensaje('Trabajador pasado a inactivo. Su historial se conserva.');
-            },
-            error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo desactivar al trabajador.')),
-          });
-        },
-      });
-      return;
-    }
-
-    this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar trabajador',
-      elemento: this.nombreCompletoTrabajador(trabajador),
-      detalle: `DNI ${trabajador.dni} - ${this.cargoTrabajadorEtiqueta(trabajador.cargo)}`,
-      advertencia: 'El trabajador no tiene historial asociado. Esta accion lo quitara definitivamente del registro.',
-      accion: () => {
-        this.datos.eliminarTrabajador(trabajador.id).subscribe({
-          next: () => {
-            this.cerrarModal();
-            this.mostrarMensaje('Trabajador eliminado correctamente.');
-          },
-          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar al trabajador.')),
-        });
-      },
-    });
-  }
-
-  cambiarEstadoTrabajador(trabajador: Trabajador, estado: string): void {
-    if (estado !== 'activo' && estado !== 'inactivo') {
-      return;
-    }
-    this.datos.cambiarEstadoTrabajador(trabajador.id, estado).subscribe({
-      next: () => this.mostrarMensaje(`Estado de ${trabajador.nombres} actualizado.`),
-      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del trabajador.')),
-    });
-  }
-
-  alternarEstadoTrabajador(trabajador: Trabajador): void {
-    const nuevoEstado: Trabajador['estado'] = trabajador.estado === 'activo' ? 'inactivo' : 'activo';
-    this.cambiarEstadoTrabajador(trabajador, nuevoEstado);
-  }
-
-  alternarEstadoCargo(cargo: Cargo): void {
+ alternarEstadoCargo(cargo: Cargo): void {
     const nuevoEstado: Cargo['estado'] = cargo.estado === 'activo' ? 'inactivo' : 'activo';
     this.datos.actualizarCargo(cargo.id, {
       nombre: cargo.nombre,
@@ -1013,13 +576,7 @@ export class PanelComponent {
     });
   }
 
-  alternarEstadoFormulario(tipo: 'trabajador' | 'cargo'): void {
-    if (tipo === 'trabajador') {
-      const valor = this.trabajadorForm.controls.estado.value;
-      this.trabajadorForm.controls.estado.setValue(valor === 'activo' ? 'inactivo' : 'activo');
-      return;
-    }
-
+  alternarEstadoFormulario(): void {
     const valor = this.cargoForm.controls.estado.value;
     this.cargoForm.controls.estado.setValue(valor === 'activo' ? 'inactivo' : 'activo');
   }
@@ -1069,17 +626,18 @@ export class PanelComponent {
 
   eliminarCargo(cargo: Cargo): void {
     this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar cargo',
+      titulo: 'Archivar cargo',
       elemento: cargo.nombre,
       detalle: `Sueldo: ${this.formatoMoneda(cargo.sueldo)}`,
-      advertencia: 'Esta accion eliminara el cargo del mantenedor.',
+      advertencia: 'Saldra del mantenedor, pero sus referencias historicas se conservaran. No se puede archivar si tiene trabajadores activos.',
+      confirmarTexto: 'Archivar',
       accion: () => {
-        this.datos.eliminarCargo(cargo.id).subscribe({
+        this.datos.archivarCargo(cargo.id).subscribe({
           next: (mensaje) => {
             this.cerrarModal();
-            this.mostrarMensaje(mensaje || 'Cargo eliminado correctamente.');
+            this.mostrarMensaje(mensaje || 'Cargo archivado correctamente.');
           },
-          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el cargo.')),
+          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo archivar el cargo.')),
         });
       },
     });
@@ -1132,18 +690,18 @@ export class PanelComponent {
 
   eliminarCliente(cliente: Cliente): void {
     this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar cliente',
+      titulo: 'Archivar cliente',
       elemento: this.nombreCliente(cliente),
       detalle: cliente.telefono ? `Telefono: ${cliente.telefono}` : 'Sin telefono registrado',
-      advertencia: 'Esta accion eliminara el cliente del mantenedor si no tiene registros asociados.',
-      accion: () => this.datos.eliminarCliente(cliente.id).subscribe({
+      advertencia: 'Saldra de las listas operativas sin perder sus obras ni sus ingresos historicos.',
+      confirmarTexto: 'Archivar',
+      accion: () => this.datos.archivarCliente(cliente.id).subscribe({
         next: (mensaje) => {
           this.cerrarModal();
           this.mostrarMensaje(mensaje);
         },
         error: (error: { error?: { mensaje?: string } }) => {
-          this.cerrarModal();
-          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo eliminar el cliente.');
+          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo archivar el cliente.');
         },
       }),
     });
@@ -1194,18 +752,18 @@ export class PanelComponent {
 
   eliminarCategoriaGasto(categoria: CategoriaGasto): void {
     this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar categoria',
+      titulo: 'Archivar categoria',
       elemento: categoria.nombre,
       detalle: `Estado: ${this.estadoObraEtiqueta(categoria.estado)}`,
-      advertencia: 'Esta accion eliminara la categoria si no esta siendo usada por gastos.',
-      accion: () => this.datos.eliminarCategoriaGasto(categoria.id).subscribe({
+      advertencia: 'Saldra del catalogo operativo y los gastos historicos conservaran su relacion.',
+      confirmarTexto: 'Archivar',
+      accion: () => this.datos.archivarCategoriaGasto(categoria.id).subscribe({
         next: (mensaje) => {
           this.cerrarModal();
           this.mostrarMensaje(mensaje);
         },
         error: (error: { error?: { mensaje?: string } }) => {
-          this.cerrarModal();
-          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo eliminar la categoria.');
+          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo archivar la categoria.');
         },
       }),
     });
@@ -1252,19 +810,36 @@ export class PanelComponent {
 
   eliminarTipoIngreso(tipo: TipoIngreso): void {
     this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar tipo de ingreso',
+      titulo: 'Archivar tipo de ingreso',
       elemento: tipo.nombre,
       detalle: `Estado: ${this.estadoObraEtiqueta(tipo.estado)}`,
-      advertencia: 'Esta accion eliminara el tipo si no esta siendo usado por ingresos.',
-      accion: () => this.datos.eliminarTipoIngreso(tipo.id).subscribe({
+      advertencia: 'Saldra del catalogo operativo y los ingresos historicos conservaran su relacion.',
+      confirmarTexto: 'Archivar',
+      accion: () => this.datos.archivarTipoIngreso(tipo.id).subscribe({
         next: (mensaje) => {
           this.cerrarModal();
           this.mostrarMensaje(mensaje);
         },
         error: (error: { error?: { mensaje?: string } }) => {
-          this.cerrarModal();
-          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo eliminar el tipo de ingreso.');
+          this.mostrarMensaje(error.error?.mensaje ?? 'No se pudo archivar el tipo de ingreso.');
         },
+      }),
+    });
+  }
+
+  restaurarArchivado(registro: RegistroArchivado): void {
+    this.abrirConfirmacionEliminar({
+      titulo: 'Restaurar registro',
+      elemento: registro.nombre,
+      detalle: `${registro.tipoEtiqueta} - ${registro.referencias} referencias historicas`,
+      advertencia: 'Volvera a aparecer en su mantenedor. Se mantendra Inactivo o Finalizada hasta que decidas reactivarlo.',
+      confirmarTexto: 'Restaurar',
+      accion: () => this.datos.restaurarArchivado(registro).subscribe({
+        next: (mensaje) => {
+          this.cerrarModal();
+          this.mostrarMensaje(mensaje || 'Registro restaurado correctamente.');
+        },
+        error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo restaurar el registro.')),
       }),
     });
   }
@@ -1278,262 +853,7 @@ export class PanelComponent {
     control.setValue(control.value === 'activo' ? 'inactivo' : 'activo');
   }
 
-  guardarGasto(): void {
-    if (this.formularioEnviando()) {
-      return;
-    }
-    this.prepararValidacionApi(this.gastoForm);
-    if (!this.validarFormulario(this.gastoForm, '')) {
-      return;
-    }
-    const formulario = this.gastoForm.getRawValue();
-    const datos: DatosGasto = {
-      obraId: Number(formulario.obraId),
-      categoriaGastoId: Number(formulario.categoriaGastoId),
-      descripcion: formulario.descripcion.trim(),
-      monto: Number(formulario.monto),
-      fecha: formulario.fecha,
-      estado: formulario.estado,
-    };
-    const gastoId = this.gastoEditandoId();
-    const solicitud = gastoId
-      ? this.datos.actualizarGasto(gastoId, datos)
-      : this.datos.registrarGasto(datos);
-
-    this.formularioEnviando.set('gasto');
-    solicitud.pipe(
-      finalize(() => this.formularioEnviando.set(null)),
-    ).subscribe({
-      next: (mensaje) => {
-        this.obraGastosSeleccionadaId.set(datos.obraId);
-        this.cerrarModal();
-        this.vista.set('gastos');
-        this.mostrarMensaje(mensaje || (gastoId ? 'Gasto actualizado correctamente.' : 'Gasto registrado correctamente.'));
-      },
-      error: (error) => this.aplicarErroresApiFormulario(
-        this.gastoForm,
-        error,
-        gastoId ? 'No se pudo actualizar el gasto.' : 'No se pudo registrar el gasto.',
-      ),
-    });
-  }
-
-  editarGasto(gasto: Gasto): void {
-    if (gasto.estado === 'pagado') {
-      this.mostrarMensaje('El gasto esta pagado y no puede modificarse.');
-      return;
-    }
-
-    this.gastoEditandoId.set(gasto.id);
-    this.gastoForm.reset({
-      obraId: gasto.obraId,
-      categoriaGastoId: gasto.categoriaGastoId,
-      descripcion: gasto.descripcion,
-      monto: gasto.monto,
-      fecha: gasto.fecha,
-      estado: gasto.estado,
-    });
-    this.modalActivo.set('gasto');
-  }
-
-  eliminarGasto(gasto: Gasto): void {
-    if (gasto.estado === 'pagado') {
-      this.abrirConfirmacionEliminar({
-        titulo: 'Gasto protegido',
-        elemento: gasto.descripcion,
-        detalle: `${this.datos.nombreObra(gasto.obraId)} - ${this.formatoMoneda(gasto.monto)}`,
-        advertencia: 'Este gasto esta pagado y forma parte del historial financiero. No puede editarse, volver a Pendiente ni eliminarse.',
-        confirmarTexto: 'Cerrar',
-        soloInformativo: true,
-      });
-      return;
-    }
-
-    this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar gasto',
-      elemento: gasto.descripcion,
-      detalle: `${this.datos.nombreObra(gasto.obraId)} - ${this.formatoMoneda(gasto.monto)}`,
-      advertencia: 'Esta accion retirara el gasto y actualizara los totales de la obra.',
-      accion: () => {
-        this.datos.eliminarGasto(gasto.id).subscribe({
-          next: () => {
-            this.cerrarModal();
-            this.mostrarMensaje('Gasto eliminado correctamente.');
-          },
-          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el gasto.')),
-        });
-      },
-    });
-  }
-
-  alternarEstadoGasto(gasto: Gasto): void {
-    if (gasto.estado === 'pagado') {
-      this.mostrarMensaje('El gasto pagado forma parte del historial y no puede volver a Pendiente.');
-      return;
-    }
-
-    this.datos.cambiarEstadoGasto(gasto.id, 'pagado').subscribe({
-      next: () => this.mostrarMensaje('Gasto marcado como pagado.'),
-      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del gasto.')),
-    });
-  }
-
-  alternarEstadoGastoFormulario(): void {
-    const estado = this.gastoForm.controls.estado.value;
-    this.gastoForm.controls.estado.setValue(estado === 'pagado' ? 'pendiente' : 'pagado');
-  }
-
-  prepararNuevoGasto(): void {
-    const obraId = this.obraGastosSeleccionadaId();
-    this.gastoEditandoId.set(null);
-    this.gastoForm.reset({
-      obraId,
-      categoriaGastoId: null,
-      descripcion: '',
-      monto: null,
-      fecha: '',
-      estado: 'pendiente',
-    });
-  }
-
-  guardarIngreso(): void {
-    if (this.formularioEnviando()) {
-      return;
-    }
-    this.prepararValidacionApi(this.ingresoForm);
-    if (!this.validarFormulario(this.ingresoForm, '')) {
-      return;
-    }
-    const formulario = this.ingresoForm.getRawValue();
-    const datos: DatosIngreso = {
-      obraId: Number(formulario.obraId),
-      clienteId: Number(formulario.clienteId),
-      tipoIngresoId: Number(formulario.tipoIngresoId),
-      monto: Number(formulario.monto),
-      fecha: formulario.fecha,
-      estado: formulario.estado,
-    };
-    const ingresoId = this.ingresoEditandoId();
-    const solicitud = ingresoId
-      ? this.datos.actualizarIngreso(ingresoId, datos)
-      : this.datos.registrarIngreso(datos);
-
-    this.formularioEnviando.set('ingreso');
-    solicitud.pipe(
-      finalize(() => this.formularioEnviando.set(null)),
-    ).subscribe({
-      next: (mensaje) => {
-        this.obraIngresosSeleccionadaId.set(datos.obraId);
-        this.cerrarModal();
-        this.vista.set('ingresos');
-        this.mostrarMensaje(mensaje || (ingresoId ? 'Ingreso actualizado correctamente.' : 'Ingreso registrado correctamente.'));
-      },
-      error: (error) => this.aplicarErroresApiFormulario(
-        this.ingresoForm,
-        error,
-        ingresoId ? 'No se pudo actualizar el ingreso.' : 'No se pudo registrar el ingreso.',
-      ),
-    });
-  }
-
-  editarIngreso(ingreso: Ingreso): void {
-    if (ingreso.estado === 'pagado') {
-      this.mostrarMensaje('El ingreso esta pagado y no puede modificarse.');
-      return;
-    }
-
-    this.ingresoEditandoId.set(ingreso.id);
-    this.ingresoForm.reset({
-      obraId: ingreso.obraId,
-      clienteId: ingreso.clienteId,
-      tipoIngresoId: ingreso.tipoIngresoId,
-      monto: ingreso.monto,
-      fecha: ingreso.fecha,
-      estado: ingreso.estado,
-    });
-    this.modalActivo.set('ingreso');
-  }
-
-  eliminarIngreso(ingreso: Ingreso): void {
-    if (ingreso.estado === 'pagado') {
-      this.abrirConfirmacionEliminar({
-        titulo: 'Ingreso protegido',
-        elemento: ingreso.tipo,
-        detalle: `${this.datos.nombreObra(ingreso.obraId)} - ${this.formatoMoneda(ingreso.monto)}`,
-        advertencia: 'Este ingreso esta pagado y forma parte del historial financiero. No puede editarse, volver a Pendiente ni eliminarse.',
-        confirmarTexto: 'Cerrar',
-        soloInformativo: true,
-      });
-      return;
-    }
-
-    this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar ingreso',
-      elemento: ingreso.tipo,
-      detalle: `${this.datos.nombreObra(ingreso.obraId)} - ${this.formatoMoneda(ingreso.monto)}`,
-      advertencia: 'Esta accion retirara el ingreso y actualizara los totales de la obra.',
-      accion: () => {
-        this.datos.eliminarIngreso(ingreso.id).subscribe({
-          next: () => {
-            this.cerrarModal();
-            this.mostrarMensaje('Ingreso eliminado correctamente.');
-          },
-          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar el ingreso.')),
-        });
-      },
-    });
-  }
-
-  alternarEstadoIngreso(ingreso: Ingreso): void {
-    if (ingreso.estado === 'pagado') {
-      this.mostrarMensaje('El ingreso pagado forma parte del historial y no puede volver a Pendiente.');
-      return;
-    }
-
-    this.datos.cambiarEstadoIngreso(ingreso.id, 'pagado').subscribe({
-      next: () => this.mostrarMensaje('Ingreso marcado como pagado.'),
-      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado del ingreso.')),
-    });
-  }
-
-  alternarEstadoIngresoFormulario(): void {
-    const estado = this.ingresoForm.controls.estado.value;
-    this.ingresoForm.controls.estado.setValue(estado === 'pagado' ? 'pendiente' : 'pagado');
-  }
-
-  seleccionarObraIngresoFormulario(valor: string): void {
-    const obraId = Number(valor);
-    const obra = this.datos.obras().find((item) => item.id === obraId);
-    if (obra) {
-      this.ingresoForm.controls.clienteId.setValue(this.clientePredeterminadoObra(obra));
-    }
-  }
-
-  clientesIngresoDisponibles(): Cliente[] {
-    const obraId = this.ingresoForm.controls.obraId.value;
-    const clienteActualId = this.ingresoForm.controls.clienteId.value;
-    const obra = this.datos.obras().find((item) => item.id === obraId);
-    const clienteIds = new Set(obra?.clienteIds ?? []);
-
-    return this.datos.clientes().filter((cliente) =>
-      clienteIds.has(cliente.id) || cliente.id === clienteActualId,
-    );
-  }
-
-  prepararNuevoIngreso(): void {
-    const obra = this.datos.obras().find((item) => item.id === this.obraIngresosSeleccionadaId()) ?? null;
-    this.ingresoEditandoId.set(null);
-    this.ingresoForm.reset({
-      obraId: obra?.id ?? null,
-      clienteId: obra ? this.clientePredeterminadoObra(obra) : null,
-      tipoIngresoId: null,
-      monto: null,
-      fecha: '',
-      estado: 'pendiente',
-    });
-  }
-
-  private clientePredeterminadoObra(obra: Obra): number | null {
+ private clientePredeterminadoObra(obra: Obra): number | null {
     if (obra.clientePrincipalId && obra.clienteIds.includes(obra.clientePrincipalId)) {
       return obra.clientePrincipalId;
     }
@@ -1545,9 +865,6 @@ export class PanelComponent {
   seleccionarObraPlanillas(valor: string): void {
     if (!valor) {
       this.obraPlanillasSeleccionadaId.set(null);
-      if (this.modoVistaPlanillas() === 'detalle') {
-        this.cargarDetallesPlanillasVista();
-      }
       return;
     }
     const obraId = Number(valor);
@@ -1555,271 +872,10 @@ export class PanelComponent {
       return;
     }
     this.obraPlanillasSeleccionadaId.set(obraId);
-    if (this.modoVistaPlanillas() === 'detalle') {
-      this.cargarDetallesPlanillasVista();
-    }
   }
 
   cambiarModoVistaPlanillas(modo: 'resumen' | 'detalle'): void {
     this.modoVistaPlanillas.set(modo);
-    if (modo === 'detalle') {
-      this.cargarDetallesPlanillasVista();
-    }
-  }
-
-  detallePlanillaVista(planillaId: number): PlanillaDetalle | null {
-    return this.detallesPlanillasVista()[planillaId] ?? null;
-  }
-
-  private cargarDetallesPlanillasVista(): void {
-    const planillasPendientes = this.planillasFiltradas()
-      .filter((planilla) => !this.detallesPlanillasVista()[planilla.id]);
-
-    this.errorDetallesPlanillas.set(false);
-    if (!planillasPendientes.length) {
-      this.cargandoDetallesPlanillas.set(false);
-      return;
-    }
-
-    this.cargandoDetallesPlanillas.set(true);
-    forkJoin(planillasPendientes.map((planilla) => this.datos.obtenerPlanilla(planilla.id))).subscribe({
-      next: (detalles) => {
-        this.detallesPlanillasVista.update((actuales) => {
-          const siguientes = { ...actuales };
-          detalles.forEach((detalle) => {
-            siguientes[detalle.planilla.id] = detalle;
-          });
-          return siguientes;
-        });
-        this.cargandoDetallesPlanillas.set(false);
-      },
-      error: () => {
-        this.errorDetallesPlanillas.set(true);
-        this.cargandoDetallesPlanillas.set(false);
-      },
-    });
-  }
-
-  private invalidarDetallePlanilla(planillaId: number): void {
-    this.detallesPlanillasVista.update((actuales) => {
-      const siguientes = { ...actuales };
-      delete siguientes[planillaId];
-      return siguientes;
-    });
-  }
-
-  generarPlanilla(): void {
-    this.abrirModal('planilla');
-  }
-
-  actualizarRangoPlanilla(): void {
-    this.errorPeriodoPlanilla.set('');
-    this.planillaRangoVersion.update((valor) => valor + 1);
-    const maximo = this.maximoDiasTrabajadorPlanilla();
-    this.diasPlanilla.update((dias) => {
-      const ajustado: Record<number, number> = {};
-      for (const [trabajadorId, valor] of Object.entries(dias)) {
-        ajustado[Number(trabajadorId)] = Math.min(Math.max(0, Number(valor) || 0), maximo);
-      }
-      return ajustado;
-    });
-  }
-
-  actualizarObraPlanilla(): void {
-    this.errorPeriodoPlanilla.set('');
-    this.errorFormularioApi.set('');
-    this.planillaRangoVersion.update((valor) => valor + 1);
-    this.inicializarTrabajadoresPlanilla();
-  }
-
-  actualizarDiasPlanilla(trabajadorId: number, valor: string): void {
-    const numero = Number(valor);
-    const maximo = this.maximoDiasTrabajadorPlanilla();
-    const dias = Number.isFinite(numero) ? Math.min(Math.max(0, numero), maximo) : 0;
-    this.diasPlanilla.update((actual) => ({ ...actual, [trabajadorId]: dias }));
-  }
-
-  actualizarHorasExtrasPlanilla(trabajadorId: number, valor: string): void {
-    const numero = Number(valor);
-    const horas = Number.isFinite(numero) ? Math.min(Math.max(0, numero), 72) : 0;
-    this.horasExtrasPlanilla.update((actual) => ({ ...actual, [trabajadorId]: horas }));
-  }
-
-  diasTrabajadorPlanilla(trabajadorId: number): number {
-    return this.diasPlanilla()[trabajadorId] || 0;
-  }
-
-  horasExtrasTrabajadorPlanilla(trabajadorId: number): number {
-    return this.horasExtrasPlanilla()[trabajadorId] || 0;
-  }
-
-  maximoDiasTrabajadorPlanilla(): number {
-    return Math.min(this.limiteDiasPlanilla, this.diasMaximosPlanilla());
-  }
-
-  pagoHorasExtrasTrabajador(trabajador: Trabajador, horasExtras: number): number {
-    return Math.round(((trabajador.sueldo / this.diasBasePlanilla / 8) * horasExtras) * 100) / 100;
-  }
-
-  subtotalPlanillaTrabajador(trabajador: Trabajador, dias: number, horasExtras = 0): number {
-    const pagoDias = (trabajador.sueldo / this.diasBasePlanilla) * dias;
-    const pagoExtras = this.pagoHorasExtrasTrabajador(trabajador, horasExtras);
-    return Math.round((pagoDias + pagoExtras) * 100) / 100;
-  }
-
-  guardarPlanilla(): void {
-    this.errorFormularioApi.set('');
-    if (!this.validarFormulario(this.planillaForm, 'Selecciona la obra y el rango de fechas.')) {
-      return;
-    }
-
-    const advertenciaPeriodo = this.advertenciaPeriodoPlanilla();
-    if (advertenciaPeriodo) {
-      this.planillaForm.controls.fechaInicio.markAsTouched();
-      this.planillaForm.controls.fechaFin.markAsTouched();
-      this.mostrarMensaje(advertenciaPeriodo);
-      return;
-    }
-
-    if (this.diasMaximosPlanilla() <= 0) {
-      this.mostrarMensaje('La fecha fin debe ser igual o posterior a la fecha de inicio.');
-      return;
-    }
-
-    const detalles = this.trabajadoresPlanilla()
-      .map((trabajador) => ({
-        trabajadorId: trabajador.id,
-        diasTrabajados: this.diasPlanilla()[trabajador.id] ?? 0,
-        horasExtras: this.horasExtrasPlanilla()[trabajador.id] ?? 0,
-      }))
-      .filter((detalle) => detalle.diasTrabajados > 0 || detalle.horasExtras > 0);
-
-    if (!detalles.length) {
-      this.mostrarMensaje('Registra al menos un trabajador con dias trabajados.');
-      return;
-    }
-
-    const formulario = this.planillaForm.getRawValue();
-    const datosPlanilla = {
-      obraId: Number(formulario.obraId),
-      fechaInicio: formulario.fechaInicio,
-      fechaFin: formulario.fechaFin,
-      detalles,
-    };
-    this.obraPlanillasSeleccionadaId.set(datosPlanilla.obraId);
-
-    const planillaId = this.planillaEditandoId();
-    const solicitud = planillaId
-      ? this.datos.actualizarPlanilla(planillaId, datosPlanilla)
-      : this.datos.registrarPlanilla(datosPlanilla);
-
-    solicitud.subscribe({
-      next: (mensaje) => {
-        if (planillaId) {
-          this.invalidarDetallePlanilla(planillaId);
-        }
-        this.modoVistaPlanillas.set('resumen');
-        this.cerrarModal();
-        this.vista.set('planillas');
-        this.mostrarMensaje(mensaje);
-      },
-      error: (error) => {
-        const mensaje = error.error?.mensaje ?? 'No se pudo guardar la planilla.';
-        if (mensaje.toLowerCase().includes('rango seleccionado')) {
-          this.errorPeriodoPlanilla.set(mensaje);
-          this.planillaRangoVersion.update((valor) => valor + 1);
-        }
-        this.errorFormularioApi.set(mensaje);
-        this.mostrarMensaje(mensaje);
-      },
-    });
-  }
-
-  verPlanilla(planilla: Planilla): void {
-    this.datos.obtenerPlanilla(planilla.id).subscribe({
-      next: (detalle) => {
-        this.planillaDetalle.set(detalle);
-        this.modalActivo.set('planilla-detalle');
-      },
-      error: () => this.mostrarMensaje('No se pudo cargar el detalle de la planilla.'),
-    });
-  }
-
-  editarPlanilla(planilla: Planilla): void {
-    if (this.estadoPlanillaPagada(planilla)) {
-      this.mostrarMensaje('Solo se pueden editar planillas pendientes.');
-      return;
-    }
-
-    this.datos.obtenerPlanilla(planilla.id).subscribe({
-      next: (detalle) => {
-        this.planillaEditandoId.set(planilla.id);
-        this.errorPeriodoPlanilla.set('');
-        this.planillaForm.reset({
-          obraId: detalle.planilla.obraId,
-          fechaInicio: detalle.planilla.fechaInicio ?? '',
-          fechaFin: detalle.planilla.fechaFin ?? '',
-        });
-
-        this.diasPlanilla.set(Object.fromEntries(detalle.detalles.map((fila) => [fila.trabajadorId, fila.diasTrabajados])));
-        this.horasExtrasPlanilla.set(Object.fromEntries(detalle.detalles.map((fila) => [fila.trabajadorId, fila.horasExtras])));
-        this.planillaRangoVersion.update((valor) => valor + 1);
-        this.modalActivo.set('planilla');
-      },
-      error: () => this.mostrarMensaje('No se pudo cargar la planilla para editar.'),
-    });
-  }
-
-  eliminarPlanilla(planilla: Planilla): void {
-    if (this.estadoPlanillaPagada(planilla)) {
-      this.abrirConfirmacionEliminar({
-        titulo: 'Planilla protegida',
-        elemento: planilla.periodo,
-        detalle: `${planilla.obra} - ${this.formatoMoneda(planilla.total)}`,
-        advertencia: 'Esta planilla esta pagada y forma parte del historial laboral y financiero. No puede editarse, volver a Pendiente ni eliminarse.',
-        confirmarTexto: 'Cerrar',
-        soloInformativo: true,
-      });
-      return;
-    }
-
-    this.abrirConfirmacionEliminar({
-      titulo: 'Eliminar planilla',
-      elemento: planilla.periodo,
-      detalle: `${planilla.obra} - ${this.formatoMoneda(planilla.total)}`,
-      advertencia: 'Esta accion eliminara la planilla pendiente y su detalle de trabajadores.',
-      accion: () => {
-        this.invalidarDetallePlanilla(planilla.id);
-        this.datos.eliminarPlanilla(planilla.id).subscribe({
-          next: () => {
-            this.modoVistaPlanillas.set('resumen');
-            this.cerrarModal();
-            this.mostrarMensaje('Planilla eliminada correctamente.');
-          },
-          error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo eliminar la planilla.')),
-        });
-      },
-    });
-  }
-
-  estadoPlanillaPagada(planilla: Planilla): boolean {
-    return planilla.estado.toLowerCase() === 'pagada' || planilla.estado.toLowerCase() === 'pagado';
-  }
-
-  estadoPlanillaEtiqueta(planilla: Planilla): 'Pagada' | 'Pendiente' {
-    return this.estadoPlanillaPagada(planilla) ? 'Pagada' : 'Pendiente';
-  }
-
-  alternarEstadoPlanilla(planilla: Planilla): void {
-    if (this.estadoPlanillaPagada(planilla)) {
-      this.mostrarMensaje('La planilla pagada forma parte del historial y no puede volver a Pendiente.');
-      return;
-    }
-
-    this.datos.cambiarEstadoPlanilla(planilla.id, 'Pagada').subscribe({
-      next: () => this.mostrarMensaje('Planilla marcada como pagada.'),
-      error: (error) => this.mostrarMensaje(this.mensajeErrorApi(error, 'No se pudo actualizar el estado de la planilla.')),
-    });
   }
 
   exportarPlanillasObraPdf(): void {
@@ -1829,18 +885,17 @@ export class PanelComponent {
       return;
     }
 
-    const planillas = this.datos.planillas()
-      .filter((planilla) => planilla.obraId === obra.id)
-      .sort((a, b) => this.compararPlanillasPorFecha(a, b));
-
-    if (!planillas.length) {
-      this.mostrarMensaje('Esta obra no tiene planillas para exportar.');
-      return;
-    }
-
     this.mostrarMensaje('Preparando PDF de planillas...');
-    forkJoin(planillas.map((planilla) => this.datos.obtenerPlanilla(planilla.id))).subscribe({
-      next: (detalles) => {
+    this.datos.obtenerPlanillasPorObra(obra.id).subscribe({
+      next: (planillas) => {
+        if (!planillas.length) {
+          this.mostrarMensaje('Esta obra no tiene planillas para exportar.');
+          return;
+        }
+        forkJoin(planillas
+          .sort((a, b) => this.compararPlanillasPorFecha(a, b))
+          .map((planilla) => this.datos.obtenerPlanilla(planilla.id)))
+          .subscribe({ next: (detalles) => {
         const semanas = this.construirSemanasPlanillasPdf(
           detalles.sort((a, b) => this.compararPlanillasPorFecha(a.planilla, b.planilla)),
         );
@@ -1854,18 +909,13 @@ export class PanelComponent {
           semanas,
         );
         this.mostrarMensaje('PDF de planillas descargado.');
+          }, error: () => this.mostrarMensaje('No se pudo preparar el PDF de planillas.') });
       },
       error: () => this.mostrarMensaje('No se pudo preparar el PDF de planillas.'),
     });
   }
 
-  exportarPlanillaDetallePdf(): void {
-    const detalle = this.planillaDetalle();
-    if (!detalle) {
-      this.mostrarMensaje('No hay una planilla cargada para exportar.');
-      return;
-    }
-
+  exportarPlanillaDetallePdf(detalle: PlanillaDetalle): void {
     const obra = this.datos.obras().find((item) => item.id === detalle.planilla.obraId);
     if (!obra) {
       this.mostrarMensaje('No se pudo encontrar la obra de esta planilla.');
@@ -1874,8 +924,8 @@ export class PanelComponent {
 
     const semana = this.planillaDetallePdf(
       detalle,
-      this.numeroSemanaPlanilla(detalle.planilla),
-      this.primeraFechaPlanillaObra(detalle.planilla.obraId),
+      this.numeroSemanaPeriodo(detalle.planilla.periodo),
+      null,
     );
 
     this.planillasPdf.descargarPlanilla(
@@ -1949,8 +999,8 @@ export class PanelComponent {
     return this.datos.cargos().find((cargo) => cargo.codigo === codigo)?.nombre ?? codigo;
   }
 
-  gananciaObra(ingresos: number, gastos: number, presupuesto = 0): number {
-    return presupuesto + ingresos - gastos;
+  gananciaObra(_ingresos: number, gastos: number, presupuesto = 0): number {
+    return presupuesto - gastos;
   }
 
   iconoSvg(nombre: string): SafeHtml {
@@ -1982,12 +1032,17 @@ export class PanelComponent {
     if (this.vista() === 'tipos-ingreso') {
       return 'Ingresos: Tipos';
     }
+    if (this.vista() === 'archivo') {
+      return 'Archivo';
+    }
     return this.menu.find((item) => item.vista === this.vista())?.etiqueta ?? 'Portal';
   }
 
   descripcionVista(): string {
     const descripciones: Partial<Record<Vista, string>> = {
       mantenedor: 'Catálogos base para trabajadores y cargos',
+      calculadora: 'Estimaciones de materiales para partidas de obra',
+      presupuestos: 'Análisis de planos, metrados y presupuestos de obra',
       trabajadores: 'Registro y mantenimiento del personal operativo',
       cargos: 'Catálogo de cargos disponibles para trabajadores',
       clientes: 'Clientes disponibles para obras e ingresos',
@@ -1995,6 +1050,7 @@ export class PanelComponent {
       'obras-trabajadores': 'Asignacion vigente de trabajadores a una o varias obras',
       'categorias-gasto': 'Categorias disponibles para registrar gastos',
       'tipos-ingreso': 'Tipos disponibles para registrar ingresos',
+      archivo: 'Registros retirados de la operacion que conservan todo su historial',
       gastos: 'Registro operativo de egresos, comprobantes y aprobaciones',
       ingresos: 'Seguimiento de valorizaciones, adelantos y pagos recibidos',
       reportes: 'Informes ejecutivos listos para exportar y compartir',
@@ -2068,26 +1124,14 @@ export class PanelComponent {
     return semanas;
   }
 
-  private numeroSemanaPlanilla(planilla: Planilla): number {
-    const primeraFecha = this.primeraFechaPlanillaObra(planilla.obraId);
-    const fechaPlanilla = this.fechaLocal(planilla.fechaInicio ?? '');
-    if (primeraFecha && fechaPlanilla) {
-      return Math.max(1, Math.floor(this.diferenciaDias(primeraFecha, fechaPlanilla) / 7) + 1);
-    }
-
-    const indice = this.datos.planillas()
-      .filter((item) => item.obraId === planilla.obraId)
-      .sort((a, b) => this.compararPlanillasPorFecha(a, b))
-      .findIndex((item) => item.id === planilla.id);
-    return indice >= 0 ? indice + 1 : 1;
+  private numeroSemanaPeriodo(periodo: string): number {
+    const coincidencia = periodo.match(/Semana\s+(\d+)/i);
+    return coincidencia ? Math.max(1, Number(coincidencia[1])) : 1;
   }
 
-  private primeraFechaPlanillaObra(obraId: number): Date | null {
-    return this.datos.planillas()
-      .filter((planilla) => planilla.obraId === obraId)
-      .sort((a, b) => this.compararPlanillasPorFecha(a, b))
-      .map((planilla) => this.fechaLocal(planilla.fechaInicio ?? ''))
-      .find((fecha): fecha is Date => fecha !== null) ?? null;
+  private estadoPlanillaEtiquetaPdf(planilla: Planilla): 'Pagada' | 'Pendiente' {
+    const estado = planilla.estado.toLowerCase();
+    return estado === 'pagada' || estado === 'pagado' ? 'Pagada' : 'Pendiente';
   }
 
   private planillaDetallePdf(detalle: PlanillaDetalle, numeroSemana: number, primeraFecha: Date | null): PlanillaPdfSemana {
@@ -2104,7 +1148,7 @@ export class PanelComponent {
       periodo: this.periodoSemana(numeroSemana, inicio, fin),
       fechaInicio,
       fechaFin,
-      estado: vacia ? 'Sin trabajo' : this.estadoPlanillaEtiqueta(detalle.planilla),
+      estado: vacia ? 'Sin trabajo' : this.estadoPlanillaEtiquetaPdf(detalle.planilla),
       total: vacia ? 0 : detalle.planilla.total,
       vacia,
       detalles: detalle.detalles.map((fila) => {
@@ -2335,18 +1379,7 @@ export class PanelComponent {
     return mensajePredeterminado;
   }
 
-  private prepararNuevoTrabajador(): void {
-    this.trabajadorEditandoId.set(null);
-    this.trabajadorForm.reset({
-      nombres: '',
-      apellidos: '',
-      dni: '',
-      cargoId: null,
-      estado: 'activo',
-    });
-  }
-
-  private prepararNuevoCargo(): void {
+ private prepararNuevoCargo(): void {
     this.cargoEditandoId.set(null);
     this.cargoForm.reset({
       nombre: '',
@@ -2371,53 +1404,7 @@ export class PanelComponent {
   }
 
   private esVistaMantenedor(vista: Vista): vista is VistaMantenedor {
-    return ['trabajadores', 'cargos', 'clientes', 'obras-clientes', 'obras-trabajadores', 'categorias-gasto', 'tipos-ingreso'].includes(vista);
+    return ['trabajadores', 'cargos', 'clientes', 'obras-clientes', 'obras-trabajadores', 'categorias-gasto', 'tipos-ingreso', 'archivo'].includes(vista);
   }
 
-  private prepararNuevaPlanilla(): void {
-    const hoy = new Date();
-    const dia = hoy.getDay() || 7;
-    const inicio = new Date(hoy);
-    inicio.setDate(hoy.getDate() - dia + 1);
-    const fin = new Date(inicio);
-    fin.setDate(inicio.getDate() + 5);
-    const obraSeleccionada = this.obraPlanillasSeleccionada() ?? this.datos.obras()[0];
-
-    this.errorPeriodoPlanilla.set('');
-    this.planillaForm.reset({
-      obraId: obraSeleccionada?.id ?? 1,
-      fechaInicio: this.fechaIso(inicio),
-      fechaFin: this.fechaIso(fin),
-    });
-
-    this.planillaRangoVersion.update((valor) => valor + 1);
-    this.inicializarTrabajadoresPlanilla();
-  }
-
-  private inicializarTrabajadoresPlanilla(): void {
-    const diasIniciales = Math.min(this.diasBasePlanilla, this.maximoDiasTrabajadorPlanilla());
-    this.diasPlanilla.set(Object.fromEntries(
-      this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, diasIniciales]),
-    ));
-    this.horasExtrasPlanilla.set(Object.fromEntries(
-      this.trabajadoresPlanilla().map((trabajador) => [trabajador.id, 0]),
-    ));
-  }
-
-  private diasEntreFechas(inicio: string, fin: string): number {
-    if (!inicio || !fin) {
-      return 0;
-    }
-    const fechaInicio = new Date(`${inicio}T00:00:00`);
-    const fechaFin = new Date(`${fin}T00:00:00`);
-    const diferencia = fechaFin.getTime() - fechaInicio.getTime();
-    if (!Number.isFinite(diferencia) || diferencia < 0) {
-      return 0;
-    }
-    return Math.min(31, Math.floor(diferencia / 86_400_000) + 1);
-  }
-
-  private fechaIso(fecha: Date): string {
-    return fecha.toISOString().slice(0, 10);
-  }
 }

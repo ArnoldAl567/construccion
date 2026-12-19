@@ -1,6 +1,6 @@
 <section class="page-heading">
   <div><h1>Gastos</h1><p>Control de egresos por obra</p></div>
-  <button class="primary-button" type="button" (click)="crear.emit()">+ Registrar gasto</button>
+  <button class="primary-button" type="button" (click)="abrirNuevo()">+ Registrar gasto</button>
 </section>
 <section class="module-stat-grid six compact-stats">
   <article><strong>{{ formatoMoneda(resumen().total) }}</strong><span>{{ obraSeleccionada() ? 'Total de la obra' : 'Total general' }}</span></article>
@@ -11,38 +11,81 @@
   <article><strong class="green-text">{{ resumen().cantidadPagados }}</strong><span>Cantidad pagados</span></article>
 </section>
 <div class="filter-bar financial-filters">
-  <input [value]="busqueda()" (input)="busqueda.set($any($event.target).value)" placeholder="Buscar gasto..." />
+  <input [value]="busqueda()" (input)="actualizarBusqueda($any($event.target).value)" placeholder="Buscar gasto..." />
   <select [value]="obraSeleccionadaId() ?? ''" (change)="cambiarObra($any($event.target).value)" aria-label="Seleccionar obra">
     <option value="">Todas las obras</option>
     @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
   </select>
-  <select [value]="categoria()" (change)="categoria.set($any($event.target).value)" aria-label="Filtrar por categoria">
-    <option value="todas">Todas las categorias</option>
-    @for (item of categorias(); track item.id) {<option [value]="item.nombre">{{ item.nombre }}</option>}
+  <select [value]="categoriaId() ?? ''" (change)="actualizarCategoria($any($event.target).value)" aria-label="Filtrar por categoria">
+    <option value="">Todas las categorias</option>
+    @for (item of categorias(); track item.id) {<option [value]="item.id">{{ item.nombre }}</option>}
   </select>
-  <select [value]="estado()" (change)="estado.set($any($event.target).value)" aria-label="Filtrar por estado">
+  <select [value]="estado()" (change)="actualizarEstado($any($event.target).value)" aria-label="Filtrar por estado">
     <option value="todos">Todos los estados</option><option value="pendiente">Pendiente</option><option value="pagado">Pagado</option>
   </select>
-  <input type="date" [value]="fechaInicio()" (change)="fechaInicio.set($any($event.target).value)" aria-label="Fecha inicial" />
-  <input type="date" [value]="fechaFin()" (change)="fechaFin.set($any($event.target).value)" aria-label="Fecha final" />
+  <input type="date" [value]="fechaInicio()" (change)="actualizarFecha('desde', $any($event.target).value)" aria-label="Fecha inicial" />
+  <input type="date" [value]="fechaFin()" (change)="actualizarFecha('hasta', $any($event.target).value)" aria-label="Fecha final" />
 </div>
 <article class="panel table-panel module-screen-panel no-top-gap">
   <table><thead><tr><th>Descripcion</th><th>Obra</th><th>Categoria</th><th>Monto</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
     @for (gasto of gastos(); track gasto.id) {
       <tr>
-        <td>{{ gasto.descripcion }}</td><td>{{ datos.nombreObra(gasto.obraId) }}</td><td><span class="category-chip">{{ gasto.categoria }}</span></td><td class="money">{{ formatoMoneda(gasto.monto) }}</td><td>{{ gasto.fecha }}</td>
+        <td>{{ gasto.descripcion }}@if (gasto.trabajoAdicional) {<small class="record-link-detail">Adicional: {{ gasto.trabajoAdicional }}</small>}</td><td>{{ datos.nombreObra(gasto.obraId) }}</td><td><span class="category-chip">{{ gasto.categoria }}</span></td><td class="money">{{ formatoMoneda(gasto.monto) }}</td><td>{{ gasto.fecha }}</td>
         <td>
-          <button type="button" class="state-toggle" [class.active]="gasto.estado === 'pagado'" [class.inactive]="gasto.estado === 'pendiente'" [attr.aria-pressed]="gasto.estado === 'pagado'" [disabled]="gasto.estado === 'pagado'" [title]="gasto.estado === 'pagado' ? 'El gasto pagado esta protegido' : 'Marcar gasto como pagado'" (click)="cambiarEstado.emit(gasto)">
+          <button type="button" class="state-toggle" [class.active]="gasto.estado === 'pagado'" [class.inactive]="gasto.estado === 'pendiente'" [attr.aria-pressed]="gasto.estado === 'pagado'" [disabled]="gasto.estado === 'pagado'" [title]="gasto.estado === 'pagado' ? 'El gasto pagado esta protegido' : 'Marcar gasto como pagado'" (click)="alternarEstado(gasto)">
             <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ gasto.estado === 'pagado' ? 'Pagado' : 'Pendiente' }}</span>
           </button>
         </td>
         <td class="actions icon-actions">
-          <button type="button" [title]="gasto.estado === 'pagado' ? 'El gasto pagado no puede editarse' : 'Editar gasto'" aria-label="Editar gasto" (click)="editar.emit(gasto)" [innerHTML]="iconoSvg('edit')"></button>
-          <button type="button" [title]="gasto.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar gasto'" aria-label="Eliminar gasto" (click)="eliminar.emit(gasto)" [innerHTML]="iconoSvg('trash')"></button>
+          <button type="button" [title]="gasto.estado === 'pagado' ? 'El gasto pagado no puede editarse' : 'Editar gasto'" aria-label="Editar gasto" (click)="editarGasto(gasto)" [innerHTML]="iconoSvg('edit')"></button>
+          <button type="button" [title]="gasto.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar gasto'" aria-label="Eliminar gasto" (click)="solicitarEliminar(gasto)" [innerHTML]="iconoSvg('trash')"></button>
         </td>
       </tr>
     } @empty {
       <tr><td colspan="7" class="empty-row">No hay gastos registrados para la seleccion y los filtros aplicados.</td></tr>
     }
   </tbody></table>
+  <footer class="table-footer">
+    <span>Mostrando {{ gastos().length }} de {{ pagina().total }} gastos</span>
+    @if (pagina().ultimaPagina > 1) {
+      <nav class="pagination" aria-label="Paginación de gastos">
+        <button type="button" [disabled]="pagina().pagina === 1" (click)="cambiarPagina(pagina().pagina - 1)">Anterior</button>
+        <span>Página {{ pagina().pagina }} de {{ pagina().ultimaPagina }}</span>
+        <button type="button" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="cambiarPagina(pagina().pagina + 1)">Siguiente</button>
+      </nav>
+    }
+  </footer>
 </article>
+
+@if (modalAbierto()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-form-gasto">
+      <h2 id="titulo-form-gasto">{{ gastoEditandoId() ? 'Editar gasto' : 'Registrar gasto' }}</h2>
+      <form [formGroup]="formulario" (ngSubmit)="guardar()" class="form-grid" [class.form-submitting]="enviando()" [attr.aria-busy]="enviando()">
+        <label class="span-2">Descripción<input formControlName="descripcion" /><small class="field-warning">{{ advertenciaCampo('descripcion') }}</small></label>
+        <label>Obra<select formControlName="obraId" (change)="seleccionarObraFormulario()"><option [ngValue]="null" disabled>Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select><small class="field-warning">{{ advertenciaCampo('obraId', 'select') }}</small></label>
+        <label>Categoría<select formControlName="categoriaGastoId"><option [ngValue]="null" disabled>Selecciona una categoría</option>@for (categoria of datos.categoriasGasto(); track categoria.id) {<option [ngValue]="categoria.id" [disabled]="categoria.estado === 'inactivo' && formulario.controls.categoriaGastoId.value !== categoria.id">{{ categoria.nombre }}{{ categoria.estado === 'inactivo' ? ' (Inactiva)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo('categoriaGastoId', 'select') }}</small></label>
+        <label class="span-2">Aplicar a<select formControlName="trabajoAdicionalId"><option [ngValue]="null">Gasto general de la obra</option>@for (adicional of adicionalesDisponibles(); track adicional.id) {<option [ngValue]="adicional.id">Adicional: {{ adicional.descripcion }}</option>}</select></label>
+        <label>Monto<input type="number" min="0.01" step="0.01" formControlName="monto" /><small class="field-warning">{{ advertenciaCampo('monto') }}</small></label>
+        <label>Fecha<input type="date" formControlName="fecha" /><small class="field-warning">{{ advertenciaCampo('fecha') }}</small></label>
+        <label class="form-state-field">Estado<button type="button" class="state-toggle form-state-toggle" [class.active]="formulario.controls.estado.value === 'pagado'" [class.inactive]="formulario.controls.estado.value === 'pendiente'" (click)="alternarEstadoFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ formulario.controls.estado.value === 'pagado' ? 'Pagado' : 'Pendiente' }}</span></button></label>
+        @if (errorFormulario()) {<p class="form-api-warning span-2" role="alert">{{ errorFormulario() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="enviando()" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="enviando()">{{ enviando() ? 'Guardando...' : (gastoEditandoId() ? 'Guardar cambios' : 'Guardar gasto') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (gastoEliminando(); as gasto) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-eliminar-gasto">
+      <h2 id="titulo-eliminar-gasto">{{ gasto.estado === 'pagado' ? 'Gasto protegido' : 'Eliminar gasto' }}</h2>
+      <div class="delete-work-dialog">
+        <p><strong>{{ gasto.descripcion }}</strong></p>
+        <p>{{ datos.nombreObra(gasto.obraId) }} - {{ formatoMoneda(gasto.monto) }}</p>
+        <div class="delete-work-message danger">{{ gasto.estado === 'pagado' ? 'Este gasto está pagado y forma parte del historial financiero. No puede eliminarse.' : 'Esta acción retirará el gasto y actualizará los totales de la obra.' }}</div>
+      </div>
+      <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="enviando()" (click)="gastoEliminando.set(null)">{{ gasto.estado === 'pagado' ? 'Cerrar' : 'Cancelar' }}</button>@if (gasto.estado !== 'pagado') {<button type="button" class="danger-button" [disabled]="enviando()" (click)="confirmarEliminar()">{{ enviando() ? 'Eliminando...' : 'Eliminar' }}</button>}</footer>
+    </article>
+  </section>
+}

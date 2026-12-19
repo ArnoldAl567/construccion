@@ -1,41 +1,85 @@
 <section class="page-heading">
-  <div><h1>Ingresos</h1><p>Pagos y valorizaciones de clientes</p></div>
-  <button class="primary-button" type="button" (click)="crear.emit()">+ Registrar ingreso</button>
+  <div><h1>Ingresos y cobranza</h1><p>Control de pagos recibidos frente al monto contratado</p></div>
+  <button class="primary-button" type="button" (click)="abrirNuevo()">+ Registrar pago</button>
 </section>
 <section class="module-stat-grid four">
   <article><strong>{{ formatoMoneda(resumen().contratado) }}</strong><span>Total contratado</span></article>
-  <article><strong class="green-text">{{ formatoMoneda(resumen().recibidos) }}</strong><span>Pagados</span></article>
-  <article><strong class="orange-text">{{ formatoMoneda(resumen().porCobrar) }}</strong><span>Pendientes</span></article>
-  <article><strong>{{ resumen().registros }}</strong><span>Registros</span></article>
+  <article><strong class="green-text">{{ formatoMoneda(resumen().recibidos) }}</strong><span>Total recibido</span></article>
+  <article><strong class="orange-text">{{ formatoMoneda(resumen().saldoPorCobrar) }}</strong><span>Saldo por cobrar</span></article>
+  <article><strong>{{ resumen().porcentaje }}%</strong><span>Porcentaje cobrado</span></article>
 </section>
 <article class="panel collection-progress">
-  <header><div><h2>Cobro total acumulado</h2><small>{{ resumen().porcentaje }}% pagado</small></div><div><strong>{{ formatoMoneda(resumen().recibidos) }}</strong><small>Meta: {{ formatoMoneda(resumen().contratado) }}</small></div></header>
-  <div class="wide-progress"><span [style.width.%]="resumen().porcentaje"></span></div>
+  <header><div><h2>Avance de cobranza</h2><small>{{ resumen().registros }} movimientos registrados</small></div><div><strong>{{ formatoMoneda(resumen().recibidos) }}</strong><small>Contrato: {{ formatoMoneda(resumen().contratado) }}</small></div></header>
+  <div class="wide-progress"><span [style.width.%]="resumen().porcentaje > 100 ? 100 : resumen().porcentaje"></span></div>
 </article>
+
+@if (modalAbierto()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-form-ingreso">
+      <h2 id="titulo-form-ingreso">{{ ingresoEditandoId() ? 'Editar pago' : 'Registrar pago del cliente' }}</h2>
+      <form [formGroup]="formulario" (ngSubmit)="guardar()" class="form-grid" [class.form-submitting]="enviando()" [attr.aria-busy]="enviando()">
+        <label>Obra<select formControlName="obraId" (change)="seleccionarObraFormulario()"><option [ngValue]="null" disabled>Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select><small class="field-warning">{{ advertenciaCampo('obraId', 'select') }}</small></label>
+        <label>Cliente<select formControlName="clienteId" (change)="seleccionarClienteFormulario()"><option [ngValue]="null" disabled>{{ clientesDisponibles().length ? 'Selecciona un cliente' : 'La obra no tiene clientes asociados' }}</option>@for (cliente of clientesDisponibles(); track cliente.id) {<option [ngValue]="cliente.id" [disabled]="cliente.estado === 'inactivo' && formulario.controls.clienteId.value !== cliente.id">{{ nombreCliente(cliente) }}{{ cliente.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo('clienteId', 'select') }}</small></label>
+        <label>Tipo de pago<select formControlName="tipoIngresoId"><option [ngValue]="null" disabled>Selecciona un tipo</option>@for (tipo of datos.tiposIngreso(); track tipo.id) {<option [ngValue]="tipo.id" [disabled]="tipo.estado === 'inactivo' && formulario.controls.tipoIngresoId.value !== tipo.id">{{ tipo.nombre }}{{ tipo.estado === 'inactivo' ? ' (Inactivo)' : '' }}</option>}</select><small class="field-warning">{{ advertenciaCampo('tipoIngresoId', 'select') }}</small></label>
+        <label>Aplicar a<select formControlName="trabajoAdicionalId"><option [ngValue]="null">Pago general del contrato</option>@for (adicional of adicionalesDisponibles(); track adicional.id) {<option [ngValue]="adicional.id">Adicional: {{ adicional.descripcion }}</option>}</select></label>
+        <label>Monto<input type="number" min="0.01" step="0.01" formControlName="monto" /><small class="field-warning">{{ advertenciaCampo('monto') }}</small></label>
+        <label>Fecha<input type="date" formControlName="fecha" /><small class="field-warning">{{ advertenciaCampo('fecha') }}</small></label>
+        <label class="span-2">Observación<textarea rows="3" maxlength="500" formControlName="observacion" placeholder="Detalle o referencia del pago"></textarea><small class="field-warning">{{ advertenciaCampo('observacion') }}</small></label>
+        <label class="form-state-field">Estado<button type="button" class="state-toggle form-state-toggle" [class.active]="formulario.controls.estado.value === 'pagado'" [class.inactive]="formulario.controls.estado.value === 'pendiente'" (click)="alternarEstadoFormulario()"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ formulario.controls.estado.value === 'pagado' ? 'Recibido' : 'Pendiente' }}</span></button></label>
+        @if (errorFormulario()) {<p class="form-api-warning span-2" role="alert">{{ errorFormulario() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="enviando()" (click)="cerrarModal()">Cancelar</button><button type="submit" class="primary-button" [disabled]="enviando()">{{ enviando() ? 'Guardando...' : (ingresoEditandoId() ? 'Guardar cambios' : 'Guardar pago') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (ingresoEliminando(); as ingreso) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-eliminar-ingreso">
+      <h2 id="titulo-eliminar-ingreso">{{ ingreso.estado === 'pagado' ? 'Ingreso protegido' : 'Eliminar ingreso' }}</h2>
+      <div class="delete-work-dialog">
+        <p><strong>{{ ingreso.tipo }}</strong></p>
+        <p>{{ datos.nombreObra(ingreso.obraId) }} - {{ formatoMoneda(ingreso.monto) }}</p>
+        <div class="delete-work-message danger">{{ ingreso.estado === 'pagado' ? 'Este ingreso está pagado y forma parte del historial financiero. No puede eliminarse.' : 'Esta acción retirará el ingreso y actualizará los totales de la obra.' }}</div>
+      </div>
+      <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="enviando()" (click)="ingresoEliminando.set(null)">{{ ingreso.estado === 'pagado' ? 'Cerrar' : 'Cancelar' }}</button>@if (ingreso.estado !== 'pagado') {<button type="button" class="danger-button" [disabled]="enviando()" (click)="confirmarEliminar()">{{ enviando() ? 'Eliminando...' : 'Eliminar' }}</button>}</footer>
+    </article>
+  </section>
+}
 <div class="filter-bar financial-filters">
-  <input [value]="busqueda()" (input)="busqueda.set($any($event.target).value)" placeholder="Buscar ingreso..." />
+  <input [value]="busqueda()" (input)="actualizarBusqueda($any($event.target).value)" placeholder="Buscar ingreso..." />
   <select [value]="obraSeleccionadaId() ?? ''" (change)="cambiarObra($any($event.target).value)" aria-label="Seleccionar obra">
     <option value="">Todas las obras</option>
     @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
   </select>
-  <select [value]="estado()" (change)="estado.set($any($event.target).value)" aria-label="Filtrar por estado">
+  <select [value]="estado()" (change)="actualizarEstado($any($event.target).value)" aria-label="Filtrar por estado">
     <option value="todos">Todos los estados</option><option value="pendiente">Pendiente</option><option value="pagado">Pagado</option>
   </select>
 </div>
 <article class="panel table-panel module-screen-panel">
-  <header><h2>Historial de ingresos{{ obraSeleccionada() ? ' - ' + obraSeleccionada()!.nombre : ' - Todas las obras' }}</h2></header>
-  <table><thead><tr><th>Obra</th><th>Cliente</th><th>Tipo</th><th>Monto</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+  <header><h2>Historial de cobranza{{ obraSeleccionada() ? ' - ' + obraSeleccionada()!.nombre : ' - Todas las obras' }}</h2></header>
+  <table><thead><tr><th>Obra</th><th>Cliente</th><th>Tipo</th><th>Monto</th><th>Fecha</th><th>Observaci&oacute;n</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
     @for (ingreso of ingresos(); track ingreso.id) {
       <tr>
-        <td>{{ datos.nombreObra(ingreso.obraId) }}</td><td>{{ ingreso.cliente }}</td><td>{{ ingreso.tipo }}</td><td class="money">{{ formatoMoneda(ingreso.monto) }}</td><td>{{ ingreso.fecha }}</td>
-        <td><button type="button" class="state-toggle" [class.active]="ingreso.estado === 'pagado'" [class.inactive]="ingreso.estado === 'pendiente'" [attr.aria-pressed]="ingreso.estado === 'pagado'" [disabled]="ingreso.estado === 'pagado'" [title]="ingreso.estado === 'pagado' ? 'El ingreso pagado esta protegido' : 'Marcar ingreso como pagado'" (click)="cambiarEstado.emit(ingreso)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ ingreso.estado === 'pagado' ? 'Pagado' : 'Pendiente' }}</span></button></td>
+        <td>{{ datos.nombreObra(ingreso.obraId) }}</td><td>{{ ingreso.cliente }}</td><td>{{ ingreso.tipo }}@if (ingreso.trabajoAdicional) {<small class="record-link-detail">Adicional: {{ ingreso.trabajoAdicional }}</small>}</td><td class="money">{{ formatoMoneda(ingreso.monto) }}</td><td>{{ ingreso.fecha }}</td><td>{{ ingreso.observacion || '-' }}</td>
+        <td><button type="button" class="state-toggle" [class.active]="ingreso.estado === 'pagado'" [class.inactive]="ingreso.estado === 'pendiente'" [attr.aria-pressed]="ingreso.estado === 'pagado'" [disabled]="ingreso.estado === 'pagado'" [title]="ingreso.estado === 'pagado' ? 'El pago recibido esta protegido' : 'Marcar como recibido'" (click)="alternarEstado(ingreso)"><span class="state-toggle-track"><span class="state-toggle-thumb"></span></span><span>{{ ingreso.estado === 'pagado' ? 'Recibido' : 'Pendiente' }}</span></button></td>
         <td class="actions icon-actions">
-          <button type="button" [title]="ingreso.estado === 'pagado' ? 'El ingreso pagado no puede editarse' : 'Editar ingreso'" aria-label="Editar ingreso" (click)="editar.emit(ingreso)" [innerHTML]="iconoSvg('edit')"></button>
-          <button type="button" [title]="ingreso.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar ingreso'" aria-label="Eliminar ingreso" (click)="eliminar.emit(ingreso)" [innerHTML]="iconoSvg('trash')"></button>
+          <button type="button" [title]="ingreso.estado === 'pagado' ? 'El ingreso pagado no puede editarse' : 'Editar ingreso'" aria-label="Editar ingreso" (click)="editarIngreso(ingreso)" [innerHTML]="iconoSvg('edit')"></button>
+          <button type="button" [title]="ingreso.estado === 'pagado' ? 'Ver proteccion del historial' : 'Eliminar ingreso'" aria-label="Eliminar ingreso" (click)="solicitarEliminar(ingreso)" [innerHTML]="iconoSvg('trash')"></button>
         </td>
       </tr>
     } @empty {
-      <tr><td colspan="7" class="empty-row">No hay ingresos registrados para la seleccion y los filtros aplicados.</td></tr>
+      <tr><td colspan="8" class="empty-row">No hay pagos registrados para la selecci&oacute;n y los filtros aplicados.</td></tr>
     }
   </tbody></table>
+  <footer class="table-footer">
+    <span>Mostrando {{ ingresos().length }} de {{ pagina().total }} movimientos</span>
+    @if (pagina().ultimaPagina > 1) {
+      <nav class="pagination" aria-label="Paginación de ingresos">
+        <button type="button" [disabled]="pagina().pagina === 1" (click)="cambiarPagina(pagina().pagina - 1)">Anterior</button>
+        <span>Página {{ pagina().pagina }} de {{ pagina().ultimaPagina }}</span>
+        <button type="button" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="cambiarPagina(pagina().pagina + 1)">Siguiente</button>
+      </nav>
+    }
+  </footer>
 </article>

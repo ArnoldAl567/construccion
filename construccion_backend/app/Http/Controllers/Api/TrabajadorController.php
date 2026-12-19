@@ -15,6 +15,7 @@ class TrabajadorController extends ApiController
         $consulta = DB::table('trabajadores')
             ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
             ->leftJoin('planilla_detalles', 'planilla_detalles.trabajador_id', '=', 'trabajadores.id')
+            ->whereNull('trabajadores.archived_at')
             ->select(
                 'trabajadores.id',
                 'trabajadores.nombres',
@@ -76,7 +77,7 @@ class TrabajadorController extends ApiController
 
     public function update(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('trabajadores')->where('id', $id)->exists()) {
+        if (! DB::table('trabajadores')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Trabajador no encontrado.', 404);
         }
         $datos = $this->validar($request, $id);
@@ -88,7 +89,7 @@ class TrabajadorController extends ApiController
 
     public function actualizarEstado(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('trabajadores')->where('id', $id)->exists()) {
+        if (! DB::table('trabajadores')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Trabajador no encontrado.', 404);
         }
         $datos = $request->validate(['estado' => ['required', Rule::in(['activo', 'inactivo'])]]);
@@ -99,24 +100,21 @@ class TrabajadorController extends ApiController
 
     public function destroy(int $id): JsonResponse
     {
-        if (! DB::table('trabajadores')->where('id', $id)->exists()) {
+        if (! DB::table('trabajadores')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Trabajador no encontrado.', 404);
         }
-        $planillas = DB::table('planilla_detalles')->where('trabajador_id', $id)->count();
-        if ($planillas > 0) {
-            return $this->error(
-                "El trabajador tiene historial asociado ({$planillas} detalles de planilla). No puede eliminarse; debe pasar a Inactivo para conservar la trazabilidad.",
-                409,
-            );
-        }
-        DB::table('trabajadores')->where('id', $id)->delete();
+        DB::table('trabajadores')->where('id', $id)->update([
+            'estado' => 'inactivo',
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $this->ok(null, 'Trabajador eliminado correctamente.');
+        return $this->ok(null, 'Trabajador archivado correctamente. Su historial se conserva.');
     }
 
     private function aplicarFiltros(Builder $consulta, Request $request): void
     {
-        $busqueda = trim($request->string('buscar')->toString());
+        $busqueda = trim($request->string('busqueda', $request->string('buscar')->toString())->toString());
         if ($busqueda !== '') {
             $consulta->where(function (Builder $query) use ($busqueda): void {
                 $termino = '%'.mb_strtolower($busqueda).'%';
@@ -139,7 +137,11 @@ class TrabajadorController extends ApiController
             'nombres' => ['required', 'string', 'max:90'],
             'apellidos' => ['required', 'string', 'max:120'],
             'dni' => ['required', 'digits:8', Rule::unique('trabajadores', 'dni')->ignore($id)],
-            'cargoId' => ['required', 'integer', 'exists:cargos,id'],
+            'cargoId' => [
+                'required',
+                'integer',
+                Rule::exists('cargos', 'id')->whereNull('archived_at'),
+            ],
             'estado' => ['required', Rule::in(['activo', 'inactivo'])],
         ]);
     }

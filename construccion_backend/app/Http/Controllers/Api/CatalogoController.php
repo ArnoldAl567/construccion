@@ -13,7 +13,7 @@ class CatalogoController extends ApiController
 {
     public function cargos(): JsonResponse
     {
-        $cargos = DB::table('cargos')->orderBy('nombre')->get()->map(fn ($cargo) => [
+        $cargos = DB::table('cargos')->whereNull('archived_at')->orderBy('nombre')->get()->map(fn ($cargo) => [
             'id' => $cargo->id,
             'codigo' => $cargo->codigo,
             'nombre' => $cargo->nombre,
@@ -47,7 +47,7 @@ class CatalogoController extends ApiController
 
     public function actualizarCargo(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('cargos')->where('id', $id)->exists()) {
+        if (! DB::table('cargos')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Cargo no encontrado.', 404);
         }
         $datos = $request->validate([
@@ -76,20 +76,24 @@ class CatalogoController extends ApiController
 
     public function eliminarCargo(int $id): JsonResponse
     {
-        if (! DB::table('cargos')->where('id', $id)->exists()) {
+        if (! DB::table('cargos')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Cargo no encontrado.', 404);
         }
-        if (DB::table('trabajadores')->where('cargo_id', $id)->exists()) {
-            return $this->error('No se puede eliminar un cargo asignado a trabajadores.', 422);
+        if (DB::table('trabajadores')->where('cargo_id', $id)->whereNull('archived_at')->where('estado', 'activo')->exists()) {
+            return $this->error('No puedes archivar un cargo asignado a trabajadores activos. Reasignalos o pasalos a Inactivo primero.', 422);
         }
-        DB::table('cargos')->where('id', $id)->delete();
+        DB::table('cargos')->where('id', $id)->update([
+            'estado' => 'inactivo',
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $this->ok(null, 'Cargo eliminado correctamente.');
+        return $this->ok(null, 'Cargo archivado correctamente. Las asignaciones historicas se conservan.');
     }
 
     public function clientes(): JsonResponse
     {
-        $clientes = DB::table('clientes')->orderBy('apellidos')->orderBy('nombres')->get()->map(fn ($cliente) => [
+        $clientes = DB::table('clientes')->whereNull('archived_at')->orderBy('apellidos')->orderBy('nombres')->get()->map(fn ($cliente) => [
             'id' => $cliente->id,
             'nombres' => $cliente->nombres ?? '',
             'apellidos' => $cliente->apellidos ?? '',
@@ -122,7 +126,7 @@ class CatalogoController extends ApiController
 
     public function actualizarCliente(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('clientes')->where('id', $id)->exists()) {
+        if (! DB::table('clientes')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Cliente no encontrado.', 404);
         }
         $datos = $this->validarCliente($request, $id);
@@ -141,23 +145,34 @@ class CatalogoController extends ApiController
 
     public function eliminarCliente(int $id): JsonResponse
     {
-        if (! DB::table('clientes')->where('id', $id)->exists()) {
+        if (! DB::table('clientes')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Cliente no encontrado.', 404);
         }
-        $enUso = DB::table('obra_cliente')->where('cliente_id', $id)->exists()
-            || DB::table('obras')->where('cliente_principal_id', $id)->exists()
-            || DB::table('ingresos')->where('cliente_id', $id)->exists();
-        if ($enUso) {
-            return $this->error('No se puede eliminar un cliente asociado a obras o ingresos. Puedes marcarlo como inactivo.', 422);
+        $obraActiva = DB::table('obra_cliente')
+            ->join('obras', 'obras.id', '=', 'obra_cliente.obra_id')
+            ->where('obra_cliente.cliente_id', $id)
+            ->whereNull('obras.archived_at')
+            ->where('obras.estado', 'en_ejecucion')
+            ->exists();
+        $ingresoPendiente = DB::table('ingresos')
+            ->where('cliente_id', $id)
+            ->whereRaw('LOWER(estado) = ?', ['pendiente'])
+            ->exists();
+        if ($obraActiva || $ingresoPendiente) {
+            return $this->error('No puedes archivar un cliente vinculado a una obra activa o a un ingreso pendiente.', 422);
         }
-        DB::table('clientes')->where('id', $id)->delete();
+        DB::table('clientes')->where('id', $id)->update([
+            'estado' => 'inactivo',
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $this->ok(null, 'Cliente eliminado correctamente.');
+        return $this->ok(null, 'Cliente archivado correctamente. Sus obras e ingresos se conservan.');
     }
 
     public function categoriasGasto(): JsonResponse
     {
-        return $this->ok(DB::table('categorias_gasto')->orderBy('nombre')->get());
+        return $this->ok(DB::table('categorias_gasto')->whereNull('archived_at')->orderBy('nombre')->get());
     }
 
     public function crearCategoriaGasto(Request $request): JsonResponse
@@ -173,7 +188,7 @@ class CatalogoController extends ApiController
 
     public function actualizarCategoriaGasto(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('categorias_gasto')->where('id', $id)->exists()) {
+        if (! DB::table('categorias_gasto')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Categoria de gasto no encontrada.', 404);
         }
         $datos = $request->validate([
@@ -187,20 +202,24 @@ class CatalogoController extends ApiController
 
     public function eliminarCategoriaGasto(int $id): JsonResponse
     {
-        if (! DB::table('categorias_gasto')->where('id', $id)->exists()) {
+        if (! DB::table('categorias_gasto')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Categoria de gasto no encontrada.', 404);
         }
-        if (DB::table('gastos')->where('categoria_gasto_id', $id)->exists()) {
-            return $this->error('No se puede eliminar una categoria que tiene gastos. Puedes marcarla como inactiva.', 422);
+        if (DB::table('gastos')->where('categoria_gasto_id', $id)->whereRaw('LOWER(estado) = ?', ['pendiente'])->exists()) {
+            return $this->error('No puedes archivar una categoria que tiene gastos pendientes.', 422);
         }
-        DB::table('categorias_gasto')->where('id', $id)->delete();
+        DB::table('categorias_gasto')->where('id', $id)->update([
+            'estado' => 'inactivo',
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $this->ok(null, 'Categoria de gasto eliminada correctamente.');
+        return $this->ok(null, 'Categoria de gasto archivada correctamente. El historial se conserva.');
     }
 
     public function tiposIngreso(): JsonResponse
     {
-        return $this->ok(DB::table('tipos_ingreso')->orderBy('nombre')->get());
+        return $this->ok(DB::table('tipos_ingreso')->whereNull('archived_at')->orderBy('nombre')->get());
     }
 
     public function crearTipoIngreso(Request $request): JsonResponse
@@ -216,7 +235,7 @@ class CatalogoController extends ApiController
 
     public function actualizarTipoIngreso(Request $request, int $id): JsonResponse
     {
-        if (! DB::table('tipos_ingreso')->where('id', $id)->exists()) {
+        if (! DB::table('tipos_ingreso')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Tipo de ingreso no encontrado.', 404);
         }
         $datos = $request->validate([
@@ -230,15 +249,19 @@ class CatalogoController extends ApiController
 
     public function eliminarTipoIngreso(int $id): JsonResponse
     {
-        if (! DB::table('tipos_ingreso')->where('id', $id)->exists()) {
+        if (! DB::table('tipos_ingreso')->where('id', $id)->whereNull('archived_at')->exists()) {
             return $this->error('Tipo de ingreso no encontrado.', 404);
         }
-        if (DB::table('ingresos')->where('tipo_ingreso_id', $id)->exists()) {
-            return $this->error('No se puede eliminar un tipo que tiene ingresos. Puedes marcarlo como inactivo.', 422);
+        if (DB::table('ingresos')->where('tipo_ingreso_id', $id)->whereRaw('LOWER(estado) = ?', ['pendiente'])->exists()) {
+            return $this->error('No puedes archivar un tipo que tiene ingresos pendientes.', 422);
         }
-        DB::table('tipos_ingreso')->where('id', $id)->delete();
+        DB::table('tipos_ingreso')->where('id', $id)->update([
+            'estado' => 'inactivo',
+            'archived_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $this->ok(null, 'Tipo de ingreso eliminado correctamente.');
+        return $this->ok(null, 'Tipo de ingreso archivado correctamente. El historial se conserva.');
     }
 
     private function validarCliente(Request $request, ?int $id = null): array

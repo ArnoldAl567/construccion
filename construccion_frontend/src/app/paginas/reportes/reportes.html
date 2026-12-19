@@ -23,10 +23,10 @@
   <button type="button" class="ghost-button report-clear-button" (click)="limpiarFiltrosReporte()">Limpiar filtros</button>
 </section>
 <section class="module-stat-grid four">
-  <article><strong>{{ formatoMillones(progresoFinancieroReporte().presupuesto) }}</strong><span>Presupuesto {{ obraReportesSeleccionada() ? 'de la obra' : 'total' }}</span></article>
-  <article><strong class="green-text">{{ formatoMillones(progresoFinancieroReporte().ingresosRegistrados) }}</strong><span>Ingresos registrados</span></article>
+  <article><strong>{{ formatoMillones(progresoFinancieroReporte().presupuesto) }}</strong><span>Contrato actualizado {{ obraReportesSeleccionada() ? 'de la obra' : 'total' }}</span></article>
+  <article><strong class="green-text">{{ formatoMillones(progresoFinancieroReporte().ingresosRegistrados) }}</strong><span>Total recibido</span></article>
   <article><strong class="orange-text">{{ formatoMillones(progresoFinancieroReporte().gastosTotales) }}</strong><span>Gastos acumulados</span></article>
-  <article><strong [class.red-text]="progresoFinancieroReporte().ganancia < 0" [class.green-text]="progresoFinancieroReporte().ganancia >= 0">{{ formatoMillones(progresoFinancieroReporte().ganancia) }}</strong><span>Ganancia actual</span></article>
+  <article><strong [class.red-text]="progresoFinancieroReporte().ganancia < 0" [class.green-text]="progresoFinancieroReporte().ganancia >= 0">{{ formatoMillones(progresoFinancieroReporte().ganancia) }}</strong><span>Resultado contractual</span></article>
 </section>
 <section class="charts-row dashboard-chart-row report-analytics-row">
   <article class="panel chart-panel dashboard-line-panel">
@@ -126,9 +126,9 @@
   </article>
 </section>
 <article class="panel table-panel report-table-panel">
-  <header><h2>Presupuesto frente a costos por obra</h2><span>{{ comparativoObrasReporte().length }} obras</span></header>
+  <header><h2>Contrato actualizado frente a costos por obra</h2><span>{{ comparativoObrasReporte().length }} obras</span></header>
   <table>
-    <thead><tr><th>Obra</th><th>Presupuesto</th><th>Ingresos</th><th>Gastos</th><th>Planillas</th><th>Costos totales</th><th>Ganancia</th><th>Margen</th></tr></thead>
+    <thead><tr><th>Obra</th><th>Contrato</th><th>Ingresos</th><th>Gastos</th><th>Planillas</th><th>Costos totales</th><th>Resultado</th><th>Margen</th></tr></thead>
     <tbody>
       @for (obra of comparativoObrasReporte(); track obra.obra) {
         <tr>

@@ -30,8 +30,17 @@ describe('DatosConstruccionService', () => {
     responsable: '',
     ubicacion: 'Lima',
     presupuesto: 120000,
+    adicionalesAprobados: 0,
+    contratoActualizado: 120000,
     ingresos: 30000,
+    ingresosPendientes: 5000,
+    saldoPorCobrar: 90000,
+    excedenteCobrado: 0,
+    porcentajeCobrado: 25,
     gastos: 18000,
+    costosPagados: 15000,
+    resultadoContractual: 102000,
+    flujoDisponible: 15000,
     avance: 25,
     estado: 'en_ejecucion',
     fechaInicio: '2026-01-05',
@@ -67,14 +76,14 @@ describe('DatosConstruccionService', () => {
   afterEach(() => http.verify());
 
   it('conserva los datos validos cuando falla un recurso y permite reintentar', () => {
-    servicio.cargarDatos();
-    responderCarga({ obras: [obraValida] });
+    servicio.cargarVista('obras-trabajadores');
+    responderCarga({ obras: [obraValida] }, 3);
 
     expect(servicio.obras()).toEqual([obraValida]);
     expect(servicio.error()).toBe('');
 
     servicio.cargarDatos();
-    responderCarga({ fallaObras: true, trabajadores: [trabajadorValido] });
+    responderCarga({ fallaObras: true, trabajadores: [trabajadorValido] }, 3);
 
     expect(servicio.obras()).toEqual([obraValida]);
     expect(servicio.trabajadores()).toEqual([trabajadorValido]);
@@ -83,7 +92,7 @@ describe('DatosConstruccionService', () => {
 
     const obraActualizada = { ...obraValida, avance: 40 };
     servicio.cargarDatos();
-    responderCarga({ obras: [obraActualizada], trabajadores: [trabajadorValido] });
+    responderCarga({ obras: [obraActualizada], trabajadores: [trabajadorValido] }, 3);
 
     expect(servicio.obras()).toEqual([obraActualizada]);
     expect(servicio.error()).toBe('');
@@ -94,8 +103,7 @@ describe('DatosConstruccionService', () => {
     servicio.cargarVista('trabajadores');
 
     const solicitudes = http.match((solicitud) => solicitud.method === 'GET');
-    expect(solicitudes.length).toBe(2);
-    expect(solicitudes.some((solicitud) => solicitud.request.url.endsWith('/trabajadores'))).toBeTrue();
+    expect(solicitudes.length).toBe(1);
     expect(solicitudes.some((solicitud) => solicitud.request.url.endsWith('/cargos'))).toBeTrue();
 
     solicitudes.forEach((solicitud) => solicitud.flush({
@@ -104,17 +112,28 @@ describe('DatosConstruccionService', () => {
       datos: [],
       errores: null,
     }));
+
+    servicio.cargarPaginaTrabajadores({ pagina: 2, porPagina: 10, busqueda: 'Rosa', orden: 'apariciones' });
+    const pagina = http.expectOne((solicitud) => solicitud.url.endsWith('/trabajadores')
+      && solicitud.params.get('paginar') === '1'
+      && solicitud.params.get('pagina') === '2'
+      && solicitud.params.get('busqueda') === 'Rosa');
+    pagina.flush({
+      exito: true,
+      mensaje: 'Consulta correcta.',
+      datos: { items: [trabajadorValido], pagina: 2, porPagina: 10, total: 11, ultimaPagina: 2 },
+      errores: null,
+    });
+    expect(servicio.trabajadoresListado()).toEqual([trabajadorValido]);
+    expect(servicio.paginaTrabajadores().total).toBe(11);
   });
 
   it('espera la respuesta real en todas las operaciones principales de crear y editar', () => {
     const obra: DatosObra = {
-      codigo: 'OBR-001',
       nombre: 'Obra principal',
       clientePrincipalId: 14,
-      ubicacion: 'Lima',
-      presupuesto: 100000,
-      avance: 10,
-      estado: 'en_ejecucion',
+      ubicacion: null,
+      presupuesto: null,
       fechaInicio: '2026-07-01',
       fechaFin: '2026-12-31',
     };
@@ -132,6 +151,7 @@ describe('DatosConstruccionService', () => {
       monto: 500,
       fecha: '2026-07-20',
       estado: 'pendiente',
+      trabajoAdicionalId: null,
     };
     const ingreso: DatosIngreso = {
       obraId: 91,
@@ -140,6 +160,8 @@ describe('DatosConstruccionService', () => {
       monto: 1200,
       fecha: '2026-07-20',
       estado: 'pendiente',
+      observacion: null,
+      trabajoAdicionalId: null,
     };
 
     comprobarOperacion(() => servicio.crearObra(obra), 'POST', '/obras');
@@ -203,7 +225,7 @@ describe('DatosConstruccionService', () => {
       datos: null,
       errores: null,
     });
-    responderCarga({});
+    responderCarga({}, 3);
     expect(mensaje).toBe('Operacion confirmada.');
   }
 
@@ -211,9 +233,9 @@ describe('DatosConstruccionService', () => {
     obras?: Obra[];
     trabajadores?: Trabajador[];
     fallaObras?: boolean;
-  }): void {
+  }, cantidadEsperada: number): void {
     const solicitudes = http.match((solicitud) => solicitud.method === 'GET');
-    expect(solicitudes.length).toBe(8);
+    expect(solicitudes.length).toBe(cantidadEsperada);
 
     solicitudes.forEach((solicitud) => {
       if (solicitud.request.url.endsWith('/obras') && opciones.fallaObras) {

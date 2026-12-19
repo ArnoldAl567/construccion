@@ -49,12 +49,13 @@ export class ReportesComponent {
     );
   });
   readonly progresoFinancieroReporte = computed(() => {
-    const presupuesto = this.obrasReporte().reduce((total, obra) => total + obra.presupuesto, 0);
-    const ingresosRegistrados = this.ingresosReporte().reduce((total, ingreso) => total + ingreso.monto, 0);
+    const presupuesto = this.obrasReporte().reduce((total, obra) => total + obra.contratoActualizado, 0);
+    const ingresosRegistrados = this.ingresosReporte()
+      .filter((ingreso) => ingreso.estado === 'pagado')
+      .reduce((total, ingreso) => total + ingreso.monto, 0);
     const gastosTotales = this.gastosReporte().reduce((total, gasto) => total + gasto.monto, 0)
       + this.planillasReporte().reduce((total, planilla) => total + planilla.total, 0);
-    const ganancia = presupuesto + ingresosRegistrados - gastosTotales;
-    const baseMargen = presupuesto + ingresosRegistrados;
+    const ganancia = presupuesto - gastosTotales;
 
     return {
       presupuesto,
@@ -63,14 +64,14 @@ export class ReportesComponent {
       ganancia,
       cobranza: presupuesto ? Math.min(100, Math.round((ingresosRegistrados / presupuesto) * 100)) : 0,
       ejecucion: presupuesto ? Math.min(100, Math.round((gastosTotales / presupuesto) * 100)) : 0,
-      margen: baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0,
+      margen: presupuesto ? Math.round((ganancia / presupuesto) * 100) : 0,
     };
   });
   readonly rentabilidadObrasReporte = computed(() =>
     this.obrasReporte()
       .map((obra) => {
         const ingresos = this.datos.ingresos()
-          .filter((ingreso) => ingreso.obraId === obra.id)
+          .filter((ingreso) => ingreso.obraId === obra.id && ingreso.estado === 'pagado')
           .reduce((total, ingreso) => total + ingreso.monto, 0);
         const gastos = this.datos.gastos()
           .filter((gasto) => gasto.obraId === obra.id)
@@ -78,9 +79,8 @@ export class ReportesComponent {
           + this.datos.planillas()
             .filter((planilla) => planilla.obraId === obra.id)
             .reduce((total, planilla) => total + planilla.total, 0);
-        const ganancia = this.gananciaObra(ingresos, gastos, obra.presupuesto);
-        const baseMargen = obra.presupuesto + ingresos;
-        const margen = baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0;
+        const ganancia = this.gananciaObra(ingresos, gastos, obra.contratoActualizado);
+        const margen = obra.contratoActualizado ? Math.round((ganancia / obra.contratoActualizado) * 100) : 0;
         return {
           nombre: obra.nombre.length > 24 ? `${obra.nombre.slice(0, 24)}...` : obra.nombre,
           margen,
@@ -290,11 +290,11 @@ export class ReportesComponent {
     const alertas: Array<{ tipo: 'danger' | 'warning' | 'info' | 'success'; texto: string; tiempo: string }> = [];
 
     this.comparativoObrasReporte().forEach((obra) => {
-      const disponible = obra.presupuesto + obra.ingresos;
+      const disponible = obra.presupuesto;
       if (obra.costosTotales > disponible) {
         alertas.push({
           tipo: 'danger',
-          texto: `${obra.obra} supera su presupuesto e ingresos en ${this.formatoMoneda(obra.costosTotales - disponible)}.`,
+          texto: `${obra.obra} supera su presupuesto contractual en ${this.formatoMoneda(obra.costosTotales - disponible)}.`,
           tiempo: 'calculada ahora',
         });
       }
@@ -380,7 +380,7 @@ export class ReportesComponent {
     this.obrasReporte()
       .map((obra) => {
         const ingresos = this.datos.ingresos()
-          .filter((ingreso) => ingreso.obraId === obra.id)
+          .filter((ingreso) => ingreso.obraId === obra.id && ingreso.estado === 'pagado')
           .reduce((total, ingreso) => total + ingreso.monto, 0);
         const gastosDirectos = this.datos.gastos()
           .filter((gasto) => gasto.obraId === obra.id)
@@ -389,19 +389,18 @@ export class ReportesComponent {
           .filter((planilla) => planilla.obraId === obra.id)
           .reduce((total, planilla) => total + planilla.total, 0);
         const gastos = gastosDirectos + planillas;
-        const ganancia = this.gananciaObra(ingresos, gastos, obra.presupuesto);
-        const baseMargen = obra.presupuesto + ingresos;
+        const ganancia = this.gananciaObra(ingresos, gastos, obra.contratoActualizado);
 
         return {
           obra: obra.nombre,
           cliente: obra.cliente,
-          presupuesto: obra.presupuesto,
+          presupuesto: obra.contratoActualizado,
           ingresos,
           gastos: gastosDirectos,
           planillas,
           costosTotales: gastos,
           ganancia,
-          margen: baseMargen ? Math.round((ganancia / baseMargen) * 100) : 0,
+          margen: obra.contratoActualizado ? Math.round((ganancia / obra.contratoActualizado) * 100) : 0,
           estado: this.estadoObraEtiqueta(obra.estado),
         };
       })
@@ -467,15 +466,15 @@ export class ReportesComponent {
       fechaFin: this.fechaFinReporte(),
       generado: new Date().toLocaleString('es-PE'),
       resumen: [
-        { etiqueta: 'Presupuesto', valor: this.formatoMoneda(resumen.presupuesto) },
-        { etiqueta: 'Ingresos', valor: this.formatoMoneda(resumen.ingresosRegistrados) },
+        { etiqueta: 'Contrato actualizado', valor: this.formatoMoneda(resumen.presupuesto) },
+        { etiqueta: 'Total recibido', valor: this.formatoMoneda(resumen.ingresosRegistrados) },
         { etiqueta: 'Costos', valor: this.formatoMoneda(resumen.gastosTotales) },
-        { etiqueta: 'Ganancia', valor: this.formatoMoneda(resumen.ganancia) },
+        { etiqueta: 'Resultado contractual', valor: this.formatoMoneda(resumen.ganancia) },
       ],
       tablas: [
         {
           titulo: 'Presupuesto frente a costos y rentabilidad',
-          encabezados: ['Obra', 'Presupuesto', 'Ingresos', 'Gastos', 'Planillas', 'Costos', 'Ganancia', 'Margen'],
+          encabezados: ['Obra', 'Contrato', 'Recibido', 'Gastos', 'Planillas', 'Costos', 'Resultado', 'Margen'],
           filas: this.comparativoObrasReporte().map((obra) => [
             obra.obra,
             this.formatoMoneda(obra.presupuesto),
@@ -569,8 +568,8 @@ export class ReportesComponent {
     return ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][fecha.getMonth()];
   }
 
-  private gananciaObra(ingresos: number, gastos: number, presupuesto = 0): number {
-    return presupuesto + ingresos - gastos;
+  private gananciaObra(_ingresos: number, gastos: number, presupuesto = 0): number {
+    return presupuesto - gastos;
   }
 
   private estadoPlanillaPagada(planilla: Planilla): boolean {
@@ -629,4 +628,3 @@ export class ReportesComponent {
     return Math.floor((finUtc - inicioUtc) / 86_400_000);
   }
 }
-

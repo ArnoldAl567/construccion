@@ -1,0 +1,235 @@
+<section class="page-heading calculator-heading">
+  <div>
+    <h1>Calculadora de obra</h1>
+    <p>Estimaciones técnicas de materiales por partida</p>
+  </div>
+  <button type="button" class="ghost-button" (click)="nuevoCalculo()">Nuevo cálculo</button>
+</section>
+
+<section class="calculator-workspace">
+  <article class="panel calculator-form-panel">
+    <header class="calculator-panel-header">
+      <div>
+        <h2>{{ calculoEditandoId() ? 'Editar cálculo guardado' : 'Datos del cálculo' }}</h2>
+        <small>Las cantidades se calculan en el servidor con la fórmula vigente.</small>
+      </div>
+      @if (calculoEditandoId()) {<span class="status activo">Edición</span>}
+    </header>
+
+    <form [formGroup]="formulario" class="calculator-form" (ngSubmit)="simular()">
+      <div class="calculator-mode" role="tablist" aria-label="Tipo de cálculo">
+        <button type="button" role="tab" [attr.aria-selected]="formulario.controls.tipo.value === 'asentado_ladrillo'" [class.active]="formulario.controls.tipo.value === 'asentado_ladrillo'" (click)="seleccionarTipo('asentado_ladrillo')">Asentado de ladrillo</button>
+        <button type="button" role="tab" [attr.aria-selected]="formulario.controls.tipo.value === 'tarrajeo'" [class.active]="formulario.controls.tipo.value === 'tarrajeo'" (click)="seleccionarTipo('tarrajeo')">Tarrajeo</button>
+      </div>
+
+      <fieldset class="calculator-fieldset">
+        <legend>Identificación</legend>
+        <div class="calculator-fields two-columns">
+          <label>Nombre del cálculo
+            <input formControlName="nombre" maxlength="180" placeholder="Ej. Muros del primer piso" />
+          </label>
+          <label>Obra
+            <select [value]="formulario.controls.obraId.value ?? ''" (change)="cambiarObra($any($event.target).value)">
+              <option value="">Cálculo rápido sin asociar</option>
+              @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
+            </select>
+          </label>
+          <label class="span-2">Trabajo adicional
+            <select formControlName="trabajoAdicionalId" [attr.disabled]="!formulario.controls.obraId.value ? true : null">
+              <option [ngValue]="null">No asociar a un trabajo adicional</option>
+              @for (adicional of adicionalesDisponibles(); track adicional.id) {<option [ngValue]="adicional.id">{{ adicional.descripcion }}</option>}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="calculator-fieldset">
+        <legend>Medidas del muro</legend>
+        <div class="calculator-fields three-columns">
+          <label>Largo (m)
+            <input type="number" min="0.01" step="0.01" formControlName="largoM" />
+            <small class="field-warning">{{ advertencia('largoM') }}</small>
+          </label>
+          <label>Alto (m)
+            <input type="number" min="0.01" step="0.01" formControlName="altoM" />
+            <small class="field-warning">{{ advertencia('altoM') }}</small>
+          </label>
+          <label>Puertas y ventanas (m²)
+            <input type="number" min="0" step="0.01" formControlName="areaVanosM2" />
+            <small class="field-warning">{{ advertencia('areaVanosM2') }}</small>
+          </label>
+        </div>
+      </fieldset>
+
+      @if (formulario.controls.tipo.value === 'asentado_ladrillo') {
+        <fieldset class="calculator-fieldset">
+          <legend>Ladrillo y mortero</legend>
+          <div class="calculator-fields three-columns">
+            <label class="span-2">Tipo de ladrillo
+              <select formControlName="presetLadrillo" (change)="cambiarPresetLadrillo($any($event.target).value)">
+                @for (preset of presetsLadrillo; track preset.codigo) {<option [value]="preset.codigo">{{ preset.nombre }}</option>}
+              </select>
+            </label>
+            <label>Junta (cm)
+              <input type="number" min="0.1" max="5" step="0.1" formControlName="juntaCm" />
+              <small class="field-warning">{{ advertencia('juntaCm') }}</small>
+            </label>
+            <label>Largo del ladrillo (cm)
+              <input type="number" min="0.1" step="0.1" formControlName="largoLadrilloCm" />
+              <small class="field-warning">{{ advertencia('largoLadrilloCm') }}</small>
+            </label>
+            <label>Alto del ladrillo (cm)
+              <input type="number" min="0.1" step="0.1" formControlName="altoLadrilloCm" />
+              <small class="field-warning">{{ advertencia('altoLadrilloCm') }}</small>
+            </label>
+            <label>Ancho del ladrillo (cm)
+              <input type="number" min="0.1" step="0.1" formControlName="anchoLadrilloCm" />
+              <small class="field-warning">{{ advertencia('anchoLadrilloCm') }}</small>
+            </label>
+          </div>
+        </fieldset>
+      } @else {
+        <fieldset class="calculator-fieldset">
+          <legend>Acabado</legend>
+          <div class="calculator-fields two-columns">
+            <label>Caras a tarrajear
+              <select formControlName="caras"><option [ngValue]="1">Una cara</option><option [ngValue]="2">Dos caras</option></select>
+              <small class="field-warning">{{ advertencia('caras') }}</small>
+            </label>
+            <label>Espesor (cm)
+              <input type="number" min="0.5" max="5" step="0.1" formControlName="espesorCm" />
+              <small class="field-warning">{{ advertencia('espesorCm') }}</small>
+            </label>
+          </div>
+        </fieldset>
+      }
+
+      <fieldset class="calculator-fieldset">
+        <legend>Rendimiento y precios referenciales</legend>
+        <div class="calculator-fields three-columns">
+          <label>Desperdicio (%)
+            <input type="number" min="0" max="30" step="0.5" formControlName="desperdicioPct" />
+            <small class="field-warning">{{ advertencia('desperdicioPct') }}</small>
+          </label>
+          <label>Dosificación cemento : arena
+            <select formControlName="proporcionArena"><option [ngValue]="4">1 : 4</option><option [ngValue]="5">1 : 5</option><option [ngValue]="6">1 : 6</option></select>
+            <small class="field-warning">{{ advertencia('proporcionArena') }}</small>
+          </label>
+          @if (formulario.controls.tipo.value === 'asentado_ladrillo') {
+            <label>Precio por ladrillo
+              <input type="number" min="0" step="0.01" formControlName="precioLadrillo" placeholder="Opcional" />
+            </label>
+          }
+          <label>Precio arena por m³
+            <input type="number" min="0" step="0.01" formControlName="precioArena" placeholder="Opcional" />
+          </label>
+          <label>Precio por bolsa de cemento
+            <input type="number" min="0" step="0.01" formControlName="precioCemento" placeholder="Opcional" />
+          </label>
+        </div>
+      </fieldset>
+
+      <label class="calculator-observation">Observación
+        <textarea formControlName="observacion" rows="2" maxlength="1000" placeholder="Ubicación, alcance o criterio usado"></textarea>
+      </label>
+
+      @if (error()) {<p class="form-api-warning" role="alert">{{ error() }}</p>}
+      <footer class="calculator-actions">
+        <button type="submit" class="primary-button" [disabled]="!!procesando()">{{ procesando() === 'simular' ? 'Calculando...' : 'Calcular materiales' }}</button>
+        <button type="button" class="ghost-button" [disabled]="!resultado() || !!procesando()" (click)="guardar()">{{ procesando() === 'guardar' ? 'Guardando...' : (calculoEditandoId() ? 'Actualizar cálculo' : 'Guardar cálculo') }}</button>
+      </footer>
+    </form>
+  </article>
+
+  <article class="panel calculator-result-panel" aria-live="polite">
+    <header class="calculator-panel-header">
+      <div><h2>Resultado</h2><small>Estimación referencial antes de compras y ejecución.</small></div>
+      @if (resultado()) {<button type="button" class="ghost-button" (click)="exportar()">Exportar PDF</button>}
+    </header>
+    @if (resultado(); as calculo) {
+      <div class="calculator-result-title">
+        <span class="calculator-result-icon" [innerHTML]="iconoSvg('calc')"></span>
+        <div><strong>{{ calculo.tipoEtiqueta }}</strong><small>{{ calculo.descripcionFormula }}</small></div>
+      </div>
+      <div class="calculator-metrics">
+        <div><span>Área bruta</span><strong>{{ calculo.areaBruta }} m²</strong></div>
+        <div><span>Área neta</span><strong>{{ calculo.areaNeta }} m²</strong></div>
+        <div><span>Área de trabajo</span><strong>{{ calculo.areaTrabajo }} m²</strong></div>
+        <div><span>Mortero</span><strong>{{ calculo.volumenMortero }} m³</strong></div>
+      </div>
+      <div class="calculator-materials">
+        <h3>Materiales estimados</h3>
+        @for (material of calculo.materiales; track material.material) {
+          <div class="calculator-material-row">
+            <span>{{ material.material }}</span>
+            <strong>{{ material.cantidad }} {{ material.unidad }}</strong>
+            <small>{{ material.precioUnitario === null ? 'Sin precio referencial' : formatoMoneda(material.costoEstimado) }}</small>
+          </div>
+        }
+      </div>
+      <footer class="calculator-result-total">
+        <span>Costo referencial</span><strong>{{ formatoMoneda(calculo.costoEstimado) }}</strong>
+      </footer>
+      <p class="calculator-method-note">Fórmula v{{ calculo.versionFormula }}. Verifica medidas, dosificación y condiciones reales antes de comprar.</p>
+    } @else {
+      <div class="calculator-empty-result">
+        <span [innerHTML]="iconoSvg('calc')"></span>
+        <strong>Completa las medidas y calcula</strong>
+        <p>Aquí aparecerán las cantidades de materiales y el costo referencial.</p>
+      </div>
+    }
+  </article>
+</section>
+
+<article class="panel table-panel calculator-history">
+  <header class="calculator-history-header">
+    <div><h2>Historial de cálculos</h2><small>{{ calculosFiltrados().length }} estimaciones disponibles</small></div>
+    <div class="calculator-history-filters">
+      <select [value]="filtroObraId() ?? ''" (change)="filtroObraId.set($any($event.target).value ? +$any($event.target).value : null)" aria-label="Filtrar cálculos por obra">
+        <option value="">Todas las obras</option>
+        @for (obra of datos.obras(); track obra.id) {<option [value]="obra.id">{{ obra.nombre }}</option>}
+      </select>
+      <select [value]="filtroTipo()" (change)="filtroTipo.set($any($event.target).value)" aria-label="Filtrar por tipo de cálculo">
+        <option value="todos">Todos los tipos</option><option value="asentado_ladrillo">Asentado</option><option value="tarrajeo">Tarrajeo</option>
+      </select>
+    </div>
+  </header>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Cálculo</th><th>Obra</th><th>Tipo</th><th>Área</th><th>Costo estimado</th><th>Fecha</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (calculo of calculosFiltrados(); track calculo.id) {
+          <tr>
+            <td><strong>{{ calculo.nombre }}</strong>@if (calculo.trabajoAdicional) {<small>Adicional: {{ calculo.trabajoAdicional }}</small>}</td>
+            <td>{{ calculo.obra || 'Sin obra asociada' }}</td>
+            <td><span class="category-chip">{{ calculo.tipoEtiqueta }}</span></td>
+            <td>{{ calculo.resultado.areaTrabajo }} m²</td>
+            <td class="money">{{ formatoMoneda(calculo.costoEstimado) }}</td>
+            <td>{{ fecha(calculo.creadoEn) }}</td>
+            <td class="actions icon-actions calculator-row-actions">
+              <button type="button" title="Editar cálculo" aria-label="Editar cálculo" (click)="editar(calculo)" [innerHTML]="iconoSvg('edit')"></button>
+              <button type="button" title="Reutilizar medidas" aria-label="Reutilizar cálculo" (click)="reutilizar(calculo)" [innerHTML]="iconoSvg('calc')"></button>
+              <button type="button" title="Exportar PDF" aria-label="Exportar cálculo en PDF" (click)="exportar(calculo)" [innerHTML]="iconoSvg('doc')"></button>
+              <button type="button" title="Archivar cálculo" aria-label="Archivar cálculo" (click)="calculoPorArchivar.set(calculo)" [innerHTML]="iconoSvg('archive')"></button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7" class="empty-row">No hay cálculos guardados para los filtros seleccionados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</article>
+
+@if (calculoPorArchivar(); as calculo) {
+  <section class="modal-backdrop calculator-confirm-backdrop">
+    <article class="modal delete-modal" role="dialog" aria-modal="true" aria-labelledby="archive-calculation-title">
+      <h2 id="archive-calculation-title">Archivar cálculo</h2>
+      <p>“{{ calculo.nombre }}” dejará de aparecer en el historial operativo. Sus parámetros y cantidades se conservarán en la base de datos.</p>
+      <footer class="modal-actions">
+        <button type="button" class="ghost-button" [disabled]="procesando() === 'archivar'" (click)="calculoPorArchivar.set(null)">Cancelar</button>
+        <button type="button" class="danger-button" [disabled]="procesando() === 'archivar'" (click)="archivar()">{{ procesando() === 'archivar' ? 'Archivando...' : 'Archivar' }}</button>
+      </footer>
+    </article>
+  </section>
+}

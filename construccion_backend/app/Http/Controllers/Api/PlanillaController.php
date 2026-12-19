@@ -11,50 +11,66 @@ use Illuminate\Validation\Rule;
 
 class PlanillaController extends ApiController
 {
-    public function planillas(): JsonResponse
+    public function planillas(Request $request): JsonResponse
     {
-        $detallesPorPlanilla = DB::table('planilla_detalles')
-            ->join('trabajadores', 'trabajadores.id', '=', 'planilla_detalles.trabajador_id')
-            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
-            ->select(
-                'planilla_detalles.*',
-                'trabajadores.nombres',
-                'trabajadores.apellidos',
-                'cargos.codigo as cargo',
-            )
-            ->orderBy('trabajadores.apellidos')
-            ->orderBy('trabajadores.nombres')
-            ->get()
-            ->groupBy('planilla_id');
-
-        return $this->ok(DB::table('planillas')
+        $consulta = DB::table('planillas')
             ->join('obras', 'obras.id', '=', 'planillas.obra_id')
-            ->select('planillas.*', 'obras.nombre as obra')
-            ->orderByDesc('planillas.fecha_inicio')
-            ->get()
-            ->map(fn ($planilla) => [
-                'id' => $planilla->id,
-                'periodo' => $planilla->periodo,
-                'obraId' => $planilla->obra_id,
-                'obra' => $planilla->obra,
-                'trabajadores' => (int) $planilla->trabajadores,
-                'total' => (float) $planilla->total,
-                'estado' => $this->estadoPlanilla($planilla->estado),
-                'fechaInicio' => (string) $planilla->fecha_inicio,
-                'fechaFin' => (string) $planilla->fecha_fin,
-                'detalles' => collect($detallesPorPlanilla->get($planilla->id, []))
-                    ->map(fn ($detalle) => [
-                        'trabajadorId' => $detalle->trabajador_id,
-                        'trabajador' => trim($detalle->nombres.' '.$detalle->apellidos),
-                        'cargo' => $detalle->cargo,
-                        'diasTrabajados' => (float) $detalle->dias_trabajados,
-                        'horasExtras' => (float) ($detalle->horas_extras ?? 0),
-                        'sueldoBase' => (float) $detalle->sueldo_base,
-                        'pagoHorasExtras' => (float) ($detalle->pago_horas_extras ?? 0),
-                        'subtotal' => (float) $detalle->subtotal,
-                    ])
-                    ->values(),
-            ]));
+            ->select('planillas.*', 'obras.nombre as obra');
+
+        if ($request->filled('obraId')) {
+            $consulta->where('planillas.obra_id', $request->integer('obraId'));
+        }
+        if ($request->filled('estado')) {
+            $estado = Str::lower($request->string('estado')->toString());
+            $consulta->whereRaw('LOWER(planillas.estado) = ?', [$estado === 'pagado' ? 'pagada' : $estado]);
+        }
+        if ($request->filled('desde')) {
+            $consulta->whereDate('planillas.fecha_inicio', '>=', $request->date('desde'));
+        }
+        if ($request->filled('hasta')) {
+            $consulta->whereDate('planillas.fecha_fin', '<=', $request->date('hasta'));
+        }
+        if ($request->filled('busqueda')) {
+            $termino = '%'.Str::lower(trim($request->string('busqueda')->toString())).'%';
+            $consulta->where(function ($filtro) use ($termino): void {
+                $filtro->whereRaw('LOWER(planillas.periodo) LIKE ?', [$termino])
+                    ->orWhereRaw('LOWER(obras.nombre) LIKE ?', [$termino]);
+            });
+        }
+
+        $resumen = null;
+        if ($request->boolean('paginar')) {
+            $resumenConsulta = clone $consulta;
+            $resumen = $resumenConsulta
+                ->select([])
+                ->selectRaw('COUNT(planillas.id) as total_registros')
+                ->selectRaw('COALESCE(SUM(planillas.total), 0) as monto_total')
+                ->selectRaw("SUM(CASE WHEN LOWER(planillas.estado) IN ('pagada', 'pagado') THEN 1 ELSE 0 END) as pagadas")
+                ->selectRaw("SUM(CASE WHEN LOWER(planillas.estado) NOT IN ('pagada', 'pagado') THEN 1 ELSE 0 END) as pendientes")
+                ->first();
+        }
+
+        $consulta->orderByDesc('planillas.fecha_inicio')->orderByDesc('planillas.id');
+        $pagina = null;
+        $planillas = $request->boolean('paginar')
+            ? collect(($pagina = $consulta->paginate($this->porPagina($request)))->items())
+            : $consulta->get();
+        $detallesPorPlanilla = $this->detallesPorPlanilla($planillas->pluck('id')->all());
+        $items = $planillas->map(fn ($planilla) => $this->presentarPlanilla($planilla, $detallesPorPlanilla));
+
+        if (! $pagina) {
+            return $this->ok($items->values());
+        }
+
+        $datos = $this->listadoPaginado($pagina, $items);
+        $datos['resumen'] = [
+            'totalRegistros' => (int) $resumen->total_registros,
+            'montoTotal' => (float) $resumen->monto_total,
+            'pagadas' => (int) $resumen->pagadas,
+            'pendientes' => (int) $resumen->pendientes,
+        ];
+
+        return $this->ok($datos);
     }
 
     public function detallePlanilla(int $id): JsonResponse
@@ -106,28 +122,30 @@ class PlanillaController extends ApiController
 
     public function actualizarEstadoPlanilla(Request $request, int $id): JsonResponse
     {
-        $planilla = DB::table('planillas')->where('id', $id)->first();
-        if (! $planilla) {
-            return $this->error('Planilla no encontrada.', 404);
-        }
+        return DB::transaction(function () use ($request, $id): JsonResponse {
+            $planilla = DB::table('planillas')->where('id', $id)->lockForUpdate()->first();
+            if (! $planilla) {
+                return $this->error('Planilla no encontrada.', 404);
+            }
 
-        $datos = $request->validate([
-            'estado' => ['required', Rule::in(['Pendiente', 'Pagada'])],
-        ]);
+            $datos = $request->validate([
+                'estado' => ['required', Rule::in(['Pendiente', 'Pagada'])],
+            ]);
 
-        if ($this->estadoPlanilla($planilla->estado) === 'Pagada' && $datos['estado'] !== 'Pagada') {
-            return $this->error(
-                'Una planilla pagada forma parte del historial y no puede volver a Pendiente.',
-                422,
-            );
-        }
+            if ($this->estadoPlanilla($planilla->estado) === 'Pagada' && $datos['estado'] !== 'Pagada') {
+                return $this->error(
+                    'Una planilla pagada forma parte del historial y no puede volver a Pendiente.',
+                    422,
+                );
+            }
 
-        DB::table('planillas')->where('id', $id)->update([
-            'estado' => $datos['estado'],
-            'updated_at' => now(),
-        ]);
+            DB::table('planillas')->where('id', $id)->update([
+                'estado' => $datos['estado'],
+                'updated_at' => now(),
+            ]);
 
-        return $this->ok(null, 'Estado de planilla actualizado correctamente.');
+            return $this->ok(null, 'Estado de planilla actualizado correctamente.');
+        }, 3);
     }
 
     public function crearPlanilla(Request $request): JsonResponse
@@ -215,30 +233,35 @@ class PlanillaController extends ApiController
 
     public function eliminarPlanilla(int $id): JsonResponse
     {
-        $planilla = DB::table('planillas')->where('id', $id)->first();
-        if (! $planilla) {
-            return $this->error('Planilla no encontrada.', 404);
-        }
+        return DB::transaction(function () use ($id): JsonResponse {
+            $planilla = DB::table('planillas')->where('id', $id)->lockForUpdate()->first();
+            if (! $planilla) {
+                return $this->error('Planilla no encontrada.', 404);
+            }
 
-        if ($this->estadoPlanilla($planilla->estado) !== 'Pendiente') {
-            return $this->error('Solo se pueden eliminar planillas pendientes.', 422);
-        }
+            if ($this->estadoPlanilla($planilla->estado) !== 'Pendiente') {
+                return $this->error('Solo se pueden eliminar planillas pendientes.', 422);
+            }
 
-        $obraId = (int) $planilla->obra_id;
-        DB::table('planillas')->where('id', $id)->delete();
-        $this->sincronizarPeriodosPlanillasObra($obraId);
+            DB::table('planillas')->where('id', $id)->delete();
+            $this->sincronizarPeriodosPlanillasObra((int) $planilla->obra_id);
 
-        return $this->ok(null, 'Planilla eliminada correctamente.');
+            return $this->ok(null, 'Planilla eliminada correctamente.');
+        }, 3);
     }
 
     private function calcularPlanillaDesdeRequest(Request $request, ?int $planillaIgnoradaId = null): array|JsonResponse
     {
         $datos = $request->validate([
-            'obraId' => ['required', 'exists:obras,id'],
+            'obraId' => ['required', Rule::exists('obras', 'id')->whereNull('archived_at')],
             'fechaInicio' => ['required', 'date'],
             'fechaFin' => ['required', 'date', 'after_or_equal:fechaInicio'],
             'detalles' => ['required', 'array', 'min:1'],
-            'detalles.*.trabajadorId' => ['required', 'distinct', 'exists:trabajadores,id'],
+            'detalles.*.trabajadorId' => [
+                'required',
+                'distinct',
+                Rule::exists('trabajadores', 'id')->whereNull('archived_at'),
+            ],
             'detalles.*.diasTrabajados' => ['required', 'numeric', 'min:0', 'max:8'],
             'detalles.*.horasExtras' => ['nullable', 'numeric', 'min:0', 'max:72'],
         ]);
@@ -302,6 +325,7 @@ class PlanillaController extends ApiController
 
         $trabajadores = DB::table('trabajadores')
             ->whereIn('id', $trabajadorIds)
+            ->whereNull('archived_at')
             ->where('estado', 'activo')
             ->get()
             ->keyBy('id');
@@ -444,6 +468,55 @@ class PlanillaController extends ApiController
                 'updated_at' => now(),
             ]);
         });
+    }
+
+    private function detallesPorPlanilla(array $planillaIds)
+    {
+        if ($planillaIds === []) {
+            return collect();
+        }
+
+        return DB::table('planilla_detalles')
+            ->join('trabajadores', 'trabajadores.id', '=', 'planilla_detalles.trabajador_id')
+            ->join('cargos', 'cargos.id', '=', 'trabajadores.cargo_id')
+            ->select(
+                'planilla_detalles.*',
+                'trabajadores.nombres',
+                'trabajadores.apellidos',
+                'cargos.codigo as cargo',
+            )
+            ->whereIn('planilla_detalles.planilla_id', $planillaIds)
+            ->orderBy('trabajadores.apellidos')
+            ->orderBy('trabajadores.nombres')
+            ->get()
+            ->groupBy('planilla_id');
+    }
+
+    private function presentarPlanilla(object $planilla, $detallesPorPlanilla): array
+    {
+        return [
+            'id' => $planilla->id,
+            'periodo' => $planilla->periodo,
+            'obraId' => $planilla->obra_id,
+            'obra' => $planilla->obra,
+            'trabajadores' => (int) $planilla->trabajadores,
+            'total' => (float) $planilla->total,
+            'estado' => $this->estadoPlanilla($planilla->estado),
+            'fechaInicio' => (string) $planilla->fecha_inicio,
+            'fechaFin' => (string) $planilla->fecha_fin,
+            'detalles' => collect($detallesPorPlanilla->get($planilla->id, []))
+                ->map(fn ($detalle) => [
+                    'trabajadorId' => $detalle->trabajador_id,
+                    'trabajador' => trim($detalle->nombres.' '.$detalle->apellidos),
+                    'cargo' => $detalle->cargo,
+                    'diasTrabajados' => (float) $detalle->dias_trabajados,
+                    'horasExtras' => (float) ($detalle->horas_extras ?? 0),
+                    'sueldoBase' => (float) $detalle->sueldo_base,
+                    'pagoHorasExtras' => (float) ($detalle->pago_horas_extras ?? 0),
+                    'subtotal' => (float) $detalle->subtotal,
+                ])
+                ->values(),
+        ];
     }
 
     private function numeroSemanaPlanillaObra(int $obraId, Carbon $inicio): int

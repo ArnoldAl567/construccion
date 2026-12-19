@@ -13,25 +13,109 @@ class ReportesController extends ApiController
 
     public function dashboard(): JsonResponse
     {
-        $obras = DB::table('obras')->get();
+        $obras = DB::table('obras')
+            ->leftJoin('clientes', 'clientes.id', '=', 'obras.cliente_principal_id')
+            ->join('usuarios', 'usuarios.id', '=', 'obras.responsable_id')
+            ->whereNull('obras.archived_at')
+            ->select('obras.*', 'clientes.razon_social as cliente', 'usuarios.nombre as responsable')
+            ->get();
         $totales = $this->finanzas->totalesPorObra();
-        $presupuesto = (float) $obras->sum('presupuesto_aprobado');
-        $ingresos = (float) $totales['ingresos']->sum();
-        $gastos = (float) $totales['gastos']->sum() + (float) $totales['planillas']->sum();
-        $ganancia = $presupuesto + $ingresos - $gastos;
-        $baseMargen = $presupuesto + $ingresos;
+        $obraIds = $obras->pluck('id');
+        $presupuestoBase = (float) $obras->sum('presupuesto_aprobado');
+        $adicionales = (float) $totales['adicionalesAprobados']->only($obraIds->all())->sum();
+        $presupuesto = $presupuestoBase + $adicionales;
+        $ingresos = (float) $totales['ingresos']->only($obraIds->all())->sum();
+        $gastos = (float) $totales['gastos']->only($obraIds->all())->sum()
+            + (float) $totales['planillas']->only($obraIds->all())->sum();
+        $ganancia = $presupuesto - $gastos;
+        $resumenObras = $obras->map(function ($obra) use ($totales): array {
+            $finanzas = $this->finanzas->resumenObra($obra, $totales);
+
+            return [
+                'id' => (int) $obra->id,
+                'codigo' => $obra->codigo,
+                'nombre' => $obra->nombre,
+                'clientePrincipalId' => $obra->cliente_principal_id ? (int) $obra->cliente_principal_id : null,
+                'clienteIds' => [],
+                'clientes' => [],
+                'trabajadorIds' => [],
+                'trabajadores' => [],
+                'cliente' => $obra->cliente ?? 'Sin cliente principal',
+                'responsable' => $obra->responsable,
+                'ubicacion' => $obra->ubicacion,
+                'presupuesto' => $finanzas['presupuesto'],
+                'adicionalesAprobados' => $finanzas['adicionalesAprobados'],
+                'avance' => $finanzas['avance'],
+                'contratoActualizado' => $finanzas['contratoActualizado'],
+                'ingresos' => $finanzas['ingresosRecibidos'],
+                'ingresosPendientes' => $finanzas['ingresosPendientes'],
+                'gastos' => $finanzas['costosAcumulados'],
+                'resultadoContractual' => $finanzas['resultadoContractual'],
+                'saldoPorCobrar' => $finanzas['saldoPorCobrar'],
+                'excedenteCobrado' => $finanzas['excedenteCobrado'],
+                'porcentajeCobrado' => $finanzas['porcentajeCobrado'],
+                'costosPagados' => $finanzas['costosPagados'],
+                'flujoDisponible' => $finanzas['flujoDisponible'],
+                'estado' => $obra->estado,
+                'fechaInicio' => (string) $obra->fecha_inicio,
+                'fechaFin' => (string) $obra->fecha_fin_estimada,
+                'imagen' => $obra->imagen_portada,
+            ];
+        });
+        $gastosPendientes = (float) DB::table('gastos')
+            ->join('obras', 'obras.id', '=', 'gastos.obra_id')
+            ->whereNull('obras.archived_at')
+            ->whereRaw('LOWER(gastos.estado) = ?', ['pendiente'])
+            ->sum('gastos.monto');
+        $planillasPendientesConsulta = DB::table('planillas')
+            ->join('obras', 'obras.id', '=', 'planillas.obra_id')
+            ->whereNull('obras.archived_at')
+            ->whereRaw('LOWER(planillas.estado) = ?', ['pendiente']);
+        $planillasPendientes = (float) (clone $planillasPendientesConsulta)->sum('planillas.total');
+        $proximaPlanilla = (clone $planillasPendientesConsulta)
+            ->select('planillas.periodo', 'planillas.total')
+            ->orderBy('planillas.fecha_inicio')
+            ->orderBy('planillas.id')
+            ->first();
 
         return $this->ok([
             'obrasActivas' => $obras->where('estado', 'en_ejecucion')->count(),
             'obrasFinalizadas' => $obras->where('estado', 'finalizada')->count(),
             'obrasRetrasadas' => $obras->where('estado', 'retrasada')->count(),
             'presupuesto' => $presupuesto,
+            'presupuestoBase' => $presupuestoBase,
+            'adicionalesAprobados' => $adicionales,
             'ingresos' => $ingresos,
             'gastos' => $gastos,
             'ganancia' => $ganancia,
-            'margen' => $baseMargen > 0 ? round(($ganancia / $baseMargen) * 100, 1) : 0,
-            'trabajadoresActivos' => DB::table('trabajadores')->where('estado', 'activo')->count(),
-            'avance' => round((float) $obras->avg('porcentaje_avance'), 1),
+            'margen' => $presupuesto > 0 ? round(($ganancia / $presupuesto) * 100, 1) : 0,
+            'trabajadoresActivos' => DB::table('trabajadores')
+                ->whereNull('archived_at')
+                ->where('estado', 'activo')
+                ->count(),
+            'avance' => round((float) $resumenObras->where('presupuesto', '>', 0)->avg('avance'), 1),
+            'obrasRegistradas' => $obras->count(),
+            'obrasConPerdida' => $resumenObras->where('resultadoContractual', '<', 0)->count(),
+            'saldoPorCobrar' => (float) $resumenObras->sum('saldoPorCobrar'),
+            'obrasPorCobrar' => $resumenObras->where('saldoPorCobrar', '>', 0)->count(),
+            'cuentasPorPagar' => $gastosPendientes + $planillasPendientes,
+            'compromisosPendientes' => DB::table('gastos')
+                ->join('obras', 'obras.id', '=', 'gastos.obra_id')
+                ->whereNull('obras.archived_at')
+                ->whereRaw('LOWER(gastos.estado) = ?', ['pendiente'])
+                ->count()
+                + (clone $planillasPendientesConsulta)->count(),
+            'proximaPlanilla' => $proximaPlanilla ? [
+                'periodo' => $proximaPlanilla->periodo,
+                'total' => (float) $proximaPlanilla->total,
+            ] : null,
+            'obrasRecientes' => $resumenObras->sortByDesc('id')->take(5)->values(),
+            'rentabilidadObras' => $resumenObras->map(fn (array $obra): array => [
+                'nombre' => $obra['nombre'],
+                'margen' => $obra['contratoActualizado'] > 0
+                    ? round(($obra['resultadoContractual'] / $obra['contratoActualizado']) * 100)
+                    : 0,
+            ])->sortByDesc('margen')->values(),
         ]);
     }
 
@@ -40,17 +124,16 @@ class ReportesController extends ApiController
         $alertas = collect();
         $totales = $this->finanzas->totalesPorObra();
 
-        DB::table('obras')->orderBy('nombre')->get()->each(function ($obra) use ($alertas, $totales): void {
-            $ingresos = $this->finanzas->totalObra($totales['ingresos'], $obra->id);
+        DB::table('obras')->whereNull('archived_at')->orderBy('nombre')->get()->each(function ($obra) use ($alertas, $totales): void {
             $costos = $this->finanzas->totalObra($totales['gastos'], $obra->id)
                 + $this->finanzas->totalObra($totales['planillas'], $obra->id);
-            $disponible = (float) $obra->presupuesto_aprobado + $ingresos;
+            $disponible = (float) $obra->presupuesto_aprobado;
 
             if ($costos > $disponible) {
                 $alertas->push([
                     'tipo' => 'danger',
                     'texto' => sprintf(
-                        '%s supera su presupuesto e ingresos en S/ %s.',
+                        '%s supera su presupuesto contractual en S/ %s.',
                         $obra->nombre,
                         number_format($costos - $disponible, 2, '.', ','),
                     ),
@@ -77,9 +160,9 @@ class ReportesController extends ApiController
     public function flujoCaja(): JsonResponse
     {
         $fechas = collect([
-            DB::table('ingresos')->max('fecha'),
-            DB::table('gastos')->max('fecha'),
-            DB::table('planillas')->max('fecha_fin'),
+            $this->ultimaFechaDeObrasActivas('ingresos', 'fecha'),
+            $this->ultimaFechaDeObrasActivas('gastos', 'fecha'),
+            $this->ultimaFechaDeObrasActivas('planillas', 'fecha_fin'),
         ])->filter();
         $fechaFinal = $fechas->isNotEmpty()
             ? Carbon::parse($fechas->sortDesc()->first())->startOfMonth()
@@ -88,17 +171,23 @@ class ReportesController extends ApiController
         $hasta = $fechaFinal->copy()->endOfMonth()->toDateString();
 
         $ingresos = DB::table('ingresos')
-            ->whereRaw('LOWER(estado) = ?', ['pagado'])
+            ->join('obras', 'obras.id', '=', 'ingresos.obra_id')
+            ->whereNull('obras.archived_at')
+            ->whereRaw('LOWER(ingresos.estado) = ?', ['pagado'])
             ->whereBetween('fecha', [$fechaInicial->toDateString(), $hasta])
-            ->get(['fecha', 'monto']);
+            ->get(['ingresos.fecha', 'ingresos.monto']);
         $gastos = DB::table('gastos')
-            ->whereRaw('LOWER(estado) = ?', ['pagado'])
+            ->join('obras', 'obras.id', '=', 'gastos.obra_id')
+            ->whereNull('obras.archived_at')
+            ->whereRaw('LOWER(gastos.estado) = ?', ['pagado'])
             ->whereBetween('fecha', [$fechaInicial->toDateString(), $hasta])
-            ->get(['fecha', 'monto']);
+            ->get(['gastos.fecha', 'gastos.monto']);
         $planillas = DB::table('planillas')
-            ->whereRaw('LOWER(estado) = ?', ['pagada'])
+            ->join('obras', 'obras.id', '=', 'planillas.obra_id')
+            ->whereNull('obras.archived_at')
+            ->whereRaw('LOWER(planillas.estado) = ?', ['pagada'])
             ->whereBetween('fecha_fin', [$fechaInicial->toDateString(), $hasta])
-            ->get(['fecha_fin', 'total']);
+            ->get(['planillas.fecha_fin', 'planillas.total']);
 
         $etiquetas = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
         $puntos = collect(range(0, 5))->map(function (int $indice) use ($fechaInicial, $ingresos, $gastos, $planillas, $etiquetas): array {
@@ -118,6 +207,14 @@ class ReportesController extends ApiController
         return $this->ok($puntos);
     }
 
+    private function ultimaFechaDeObrasActivas(string $tabla, string $columna): ?string
+    {
+        return DB::table($tabla)
+            ->join('obras', 'obras.id', '=', $tabla.'.obra_id')
+            ->whereNull('obras.archived_at')
+            ->max($tabla.'.'.$columna);
+    }
+
     private function agregarAlertasPendientes(
         $alertas,
         string $tabla,
@@ -129,6 +226,7 @@ class ReportesController extends ApiController
     ): void {
         DB::table($tabla)
             ->join('obras', 'obras.id', '=', $tabla.'.obra_id')
+            ->whereNull('obras.archived_at')
             ->whereIn(DB::raw('LOWER('.$tabla.'.estado)'), array_map('strtolower', $estados))
             ->where($tabla.'.'.$columnaFecha, '<=', now()->subDays($diasMinimos)->toDateString())
             ->select($tabla.'.id', $tabla.'.'.$columnaFecha.' as fecha', 'obras.nombre as obra')

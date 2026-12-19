@@ -1,18 +1,24 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, catchError, finalize, forkJoin, map, of, tap } from 'rxjs';
 import { API_URL } from '../configuracion/api.config';
 import {
   AlertaSistema,
+  AnalisisPlano,
   Cargo,
+  CalculoObra,
   CategoriaGasto,
   Cliente,
   DatosClientesObra,
+  DatosCalculoObra,
   DatosTrabajadoresObra,
   DatosGasto,
   DatosIngreso,
   DatosObra,
+  DatosMetradoPlano,
+  DatosPresupuestoPlano,
   DatosTrabajador,
+  DatosTrabajoAdicional,
   Gasto,
   Ingreso,
   NuevaPlanilla,
@@ -20,8 +26,11 @@ import {
   Planilla,
   PlanillaDetalle,
   PuntoGrafico,
+  ResultadoCalculoObra,
+  RegistroArchivado,
   Trabajador,
   TipoIngreso,
+  TrabajoAdicional,
   UsuarioSistema,
 } from '../modelos/construccion.model';
 
@@ -43,6 +52,15 @@ interface ResumenDashboard {
   margen: number;
   trabajadoresActivos: number;
   avance: number;
+  obrasRegistradas: number;
+  obrasConPerdida: number;
+  saldoPorCobrar: number;
+  obrasPorCobrar: number;
+  cuentasPorPagar: number;
+  compromisosPendientes: number;
+  proximaPlanilla: { periodo: string; total: number } | null;
+  obrasRecientes: Obra[];
+  rentabilidadObras: { nombre: string; margen: number }[];
 }
 
 export type VistaDatos =
@@ -55,6 +73,9 @@ export type VistaDatos =
   | 'obras-trabajadores'
   | 'categorias-gasto'
   | 'tipos-ingreso'
+  | 'archivo'
+  | 'calculadora'
+  | 'presupuestos'
   | 'planillas'
   | 'gastos'
   | 'ingresos'
@@ -75,13 +96,62 @@ type RecursoDatos =
   | 'alertas'
   | 'planillas'
   | 'graficos'
-  | 'usuarios';
+  | 'usuarios'
+  | 'archivo'
+  | 'trabajos-adicionales'
+  | 'calculos-obra'
+  | 'analisis-planos';
 
 interface ResultadoCarga {
   recurso: string;
   correcto: boolean;
   noAutorizado: boolean;
 }
+
+export interface PaginaDatos<T> {
+  items: T[];
+  pagina: number;
+  porPagina: number;
+  total: number;
+  ultimaPagina: number;
+  resumen?: Record<string, number>;
+}
+
+export interface FiltrosListado {
+  pagina?: number;
+  porPagina?: number;
+  busqueda?: string;
+  obraId?: number | null;
+  clienteId?: number | null;
+  categoriaId?: number | null;
+  tipoIngresoId?: number | null;
+  cargoId?: number | null;
+  estado?: string;
+  desde?: string;
+  hasta?: string;
+  orden?: string;
+}
+
+export interface MovimientosObra {
+  planillas: Planilla[];
+  gastos: Gasto[];
+  ingresos: Ingreso[];
+  adicionales: TrabajoAdicional[];
+  totales: {
+    planillas: number;
+    gastos: number;
+    ingresos: number;
+    adicionales: number;
+  };
+}
+
+const paginaVacia = <T>(): PaginaDatos<T> => ({
+  items: [],
+  pagina: 1,
+  porPagina: 10,
+  total: 0,
+  ultimaPagina: 1,
+});
 
 @Injectable({ providedIn: 'root' })
 export class DatosConstruccionService {
@@ -100,11 +170,29 @@ export class DatosConstruccionService {
   readonly planillas = signal<Planilla[]>([]);
   readonly ingresosGastos = signal<PuntoGrafico[]>([]);
   readonly usuarios = signal<UsuarioSistema[]>([]);
+  readonly archivo = signal<RegistroArchivado[]>([]);
+  readonly trabajosAdicionales = signal<TrabajoAdicional[]>([]);
+  readonly calculosObra = signal<CalculoObra[]>([]);
+  readonly analisisPlanos = signal<AnalisisPlano[]>([]);
+  readonly obrasListado = signal<Obra[]>([]);
+  readonly gastosListado = signal<Gasto[]>([]);
+  readonly ingresosListado = signal<Ingreso[]>([]);
+  readonly planillasListado = signal<Planilla[]>([]);
+  readonly analisisPlanosListado = signal<AnalisisPlano[]>([]);
+  readonly trabajadoresListado = signal<Trabajador[]>([]);
+  readonly paginaObras = signal<PaginaDatos<Obra>>(paginaVacia());
+  readonly paginaGastos = signal<PaginaDatos<Gasto>>(paginaVacia());
+  readonly paginaIngresos = signal<PaginaDatos<Ingreso>>(paginaVacia());
+  readonly paginaPlanillas = signal<PaginaDatos<Planilla>>(paginaVacia());
+  readonly paginaAnalisisPlanos = signal<PaginaDatos<AnalisisPlano>>(paginaVacia());
+  readonly paginaTrabajadores = signal<PaginaDatos<Trabajador>>(paginaVacia());
+  readonly cargandoListado = signal(false);
   readonly cargando = signal(false);
   readonly error = signal('');
 
   private readonly resumenApi = signal<ResumenDashboard | null>(null);
   private ultimaVista: VistaDatos = 'dashboard';
+  private readonly filtrosListados = new Map<string, FiltrosListado>();
 
   readonly resumen = computed(() => {
     const api = this.resumenApi();
@@ -113,13 +201,13 @@ export class DatosConstruccionService {
     }
 
     const obras = this.obras();
-    const presupuesto = obras.reduce((total, obra) => total + obra.presupuesto, 0);
+    const presupuesto = obras.reduce((total, obra) => total + obra.contratoActualizado, 0);
     const ingresos = obras.reduce((total, obra) => total + obra.ingresos, 0);
     const gastos = obras.reduce((total, obra) => total + obra.gastos, 0);
-    const ganancia = presupuesto + ingresos - gastos;
-    const baseMargen = presupuesto + ingresos;
-    const avance = obras.length
-      ? obras.reduce((total, obra) => total + obra.avance, 0) / obras.length
+    const ganancia = presupuesto - gastos;
+    const obrasConPresupuesto = obras.filter((obra) => obra.presupuesto > 0);
+    const avance = obrasConPresupuesto.length
+      ? obrasConPresupuesto.reduce((total, obra) => total + obra.avance, 0) / obrasConPresupuesto.length
       : 0;
 
     return {
@@ -130,14 +218,29 @@ export class DatosConstruccionService {
       ingresos,
       gastos,
       ganancia,
-      margen: baseMargen ? (ganancia / baseMargen) * 100 : 0,
+      margen: presupuesto ? (ganancia / presupuesto) * 100 : 0,
       trabajadoresActivos: this.trabajadores().filter((trabajador) => trabajador.estado === 'activo').length,
       avance,
+      obrasRegistradas: obras.length,
+      obrasConPerdida: obras.filter((obra) => obra.resultadoContractual < 0).length,
+      saldoPorCobrar: obras.reduce((total, obra) => total + obra.saldoPorCobrar, 0),
+      obrasPorCobrar: obras.filter((obra) => obra.saldoPorCobrar > 0).length,
+      cuentasPorPagar: 0,
+      compromisosPendientes: 0,
+      proximaPlanilla: null,
+      obrasRecientes: [...obras].sort((a, b) => b.id - a.id).slice(0, 5),
+      rentabilidadObras: obras.map((obra) => ({
+        nombre: obra.nombre,
+        margen: obra.contratoActualizado
+          ? Math.round((obra.resultadoContractual / obra.contratoActualizado) * 100)
+          : 0,
+      })),
     };
   });
 
   cargarDatos(): void {
     this.cargarVista(this.ultimaVista);
+    this.recargarListadoActual();
   }
 
   cargarVista(vista: VistaDatos): void {
@@ -175,19 +278,22 @@ export class DatosConstruccionService {
 
   private recursosPorVista(vista: VistaDatos): RecursoDatos[] {
     const recursos: Record<VistaDatos, RecursoDatos[]> = {
-      dashboard: ['resumen', 'obras', 'trabajadores', 'gastos', 'ingresos', 'planillas', 'alertas', 'graficos'],
-      obras: ['obras', 'clientes', 'planillas', 'gastos', 'ingresos'],
-      trabajadores: ['trabajadores', 'cargos'],
+      dashboard: ['resumen', 'alertas', 'graficos'],
+      obras: ['clientes'],
+      trabajadores: ['cargos'],
       cargos: ['cargos'],
       clientes: ['clientes'],
       'obras-clientes': ['obras', 'clientes'],
       'obras-trabajadores': ['obras', 'trabajadores', 'cargos'],
       'categorias-gasto': ['categorias-gasto'],
       'tipos-ingreso': ['tipos-ingreso'],
-      planillas: ['obras', 'planillas', 'trabajadores', 'cargos'],
-      gastos: ['obras', 'gastos', 'categorias-gasto'],
-      ingresos: ['obras', 'ingresos', 'clientes', 'tipos-ingreso'],
-      reportes: ['obras', 'gastos', 'ingresos', 'planillas', 'categorias-gasto'],
+      archivo: ['archivo'],
+      calculadora: ['obras', 'trabajos-adicionales', 'calculos-obra'],
+      presupuestos: ['obras'],
+      planillas: ['obras', 'trabajadores', 'cargos', 'archivo'],
+      gastos: ['obras', 'categorias-gasto', 'trabajos-adicionales', 'archivo'],
+      ingresos: ['obras', 'clientes', 'tipos-ingreso', 'trabajos-adicionales', 'archivo'],
+      reportes: ['obras', 'gastos', 'ingresos', 'planillas', 'categorias-gasto', 'trabajos-adicionales', 'archivo'],
       usuarios: ['usuarios'],
       configuracion: [],
     };
@@ -223,7 +329,62 @@ export class DatosConstruccionService {
         return this.cargarRecurso('graficos', 'graficos/ingresos-gastos', (datos: PuntoGrafico[]) => this.ingresosGastos.set(datos));
       case 'usuarios':
         return this.cargarRecurso('usuarios', 'usuarios', (datos: UsuarioSistema[]) => this.usuarios.set(datos));
+      case 'archivo':
+        return this.cargarRecurso('archivo', 'archivo', (datos: RegistroArchivado[]) => this.archivo.set(datos));
+      case 'trabajos-adicionales':
+        return this.cargarRecurso('trabajos adicionales', 'trabajos-adicionales', (datos: TrabajoAdicional[]) => this.trabajosAdicionales.set(datos));
+      case 'calculos-obra':
+        return this.cargarRecurso('calculos de obra', 'calculos-obra', (datos: CalculoObra[]) => this.calculosObra.set(datos));
+      case 'analisis-planos':
+        return this.cargarRecurso('analisis de planos', 'analisis-planos', (datos: AnalisisPlano[]) => this.analisisPlanos.set(datos));
     }
+  }
+
+  cargarPaginaObras(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('obras', filtros, this.obrasListado, this.paginaObras);
+  }
+
+  cargarPaginaGastos(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('gastos', filtros, this.gastosListado, this.paginaGastos);
+  }
+
+  cargarPaginaIngresos(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('ingresos', filtros, this.ingresosListado, this.paginaIngresos);
+  }
+
+  cargarPaginaPlanillas(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('planillas', filtros, this.planillasListado, this.paginaPlanillas);
+  }
+
+  cargarPaginaAnalisisPlanos(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('analisis-planos', filtros, this.analisisPlanosListado, this.paginaAnalisisPlanos);
+  }
+
+  cargarPaginaTrabajadores(filtros: FiltrosListado = {}): void {
+    this.cargarPagina('trabajadores', filtros, this.trabajadoresListado, this.paginaTrabajadores);
+  }
+
+  obtenerMovimientosObra(obraId: number): Observable<MovimientosObra> {
+    const params = new HttpParams()
+      .set('paginar', '1')
+      .set('obraId', String(obraId));
+    return forkJoin({
+      planillas: this.obtener<PaginaDatos<Planilla>>('planillas', params.set('porPagina', '5')),
+      gastos: this.obtener<PaginaDatos<Gasto>>('gastos', params.set('porPagina', '6')),
+      ingresos: this.obtener<PaginaDatos<Ingreso>>('ingresos', params.set('porPagina', '6')),
+      adicionales: this.obtener<TrabajoAdicional[]>('trabajos-adicionales', new HttpParams().set('obraId', String(obraId))),
+    }).pipe(map((resultado) => ({
+      planillas: resultado.planillas.items,
+      gastos: resultado.gastos.items,
+      ingresos: resultado.ingresos.items,
+      adicionales: resultado.adicionales,
+      totales: {
+        planillas: resultado.planillas.total,
+        gastos: resultado.gastos.total,
+        ingresos: resultado.ingresos.total,
+        adicionales: resultado.adicionales.length,
+      },
+    })));
   }
 
   crearObra(datos: DatosObra): Observable<string> {
@@ -261,7 +422,108 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarObra(id: number): Observable<string> {
+  crearTrabajoAdicional(datos: DatosTrabajoAdicional): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/trabajos-adicionales`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  actualizarTrabajoAdicional(id: number, datos: DatosTrabajoAdicional): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/trabajos-adicionales/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  archivarTrabajoAdicional(id: number): Observable<string> {
+    return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/trabajos-adicionales/${id}`).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  simularCalculoObra(datos: Pick<DatosCalculoObra, 'tipo' | 'parametros'>): Observable<ResultadoCalculoObra> {
+    return this.http.post<RespuestaApi<ResultadoCalculoObra>>(`${this.apiUrl}/calculos-obra/simular`, datos).pipe(
+      map((respuesta) => respuesta.datos),
+    );
+  }
+
+  crearCalculoObra(datos: DatosCalculoObra): Observable<string> {
+    return this.http.post<RespuestaApi<null>>(`${this.apiUrl}/calculos-obra`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  actualizarCalculoObra(id: number, datos: DatosCalculoObra): Observable<string> {
+    return this.http.put<RespuestaApi<null>>(`${this.apiUrl}/calculos-obra/${id}`, datos).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  archivarCalculoObra(id: number): Observable<string> {
+    return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/calculos-obra/${id}`).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  crearAnalisisPlano(datos: FormData): Observable<AnalisisPlano> {
+    return this.http.post<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/analisis-planos`, datos).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  reanalizarPlano(id: number): Observable<AnalisisPlano> {
+    return this.http.post<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/analisis-planos/${id}/reanalizar`, {}).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  actualizarMetradosPlano(id: number, metrados: DatosMetradoPlano[]): Observable<AnalisisPlano> {
+    return this.http.put<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/analisis-planos/${id}/metrados`, { metrados }).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  confirmarMetradosPlano(id: number): Observable<AnalisisPlano> {
+    return this.http.post<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/analisis-planos/${id}/confirmar`, {}).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  generarPresupuestoPlano(id: number): Observable<AnalisisPlano> {
+    return this.http.post<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/analisis-planos/${id}/presupuesto`, {}).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  actualizarPresupuestoPlano(id: number, datos: DatosPresupuestoPlano): Observable<AnalisisPlano> {
+    return this.http.put<RespuestaApi<AnalisisPlano>>(`${this.apiUrl}/presupuestos-planos/${id}`, datos).pipe(
+      map((respuesta) => respuesta.datos),
+      tap((analisis) => this.actualizarAnalisisLocal(analisis)),
+    );
+  }
+
+  obtenerArchivoPlano(id: number): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}/analisis-planos/${id}/archivo`, { responseType: 'blob' });
+  }
+
+  archivarAnalisisPlano(id: number): Observable<string> {
+    return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/analisis-planos/${id}`).pipe(
+      tap(() => this.analisisPlanos.update((actuales) => actuales.filter((analisis) => analisis.id !== id))),
+      map((respuesta) => respuesta.mensaje),
+    );
+  }
+
+  archivarObra(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/obras/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -282,7 +544,7 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarTrabajador(id: number): Observable<string> {
+  archivarTrabajador(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/trabajadores/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -310,7 +572,7 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarCargo(id: number): Observable<string> {
+  archivarCargo(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/cargos/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -331,7 +593,7 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarCliente(id: number): Observable<string> {
+  archivarCliente(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/clientes/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -352,7 +614,7 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarCategoriaGasto(id: number): Observable<string> {
+  archivarCategoriaGasto(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/categorias-gasto/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -373,7 +635,7 @@ export class DatosConstruccionService {
     );
   }
 
-  eliminarTipoIngreso(id: number): Observable<string> {
+  archivarTipoIngreso(id: number): Observable<string> {
     return this.http.delete<RespuestaApi<null>>(`${this.apiUrl}/tipos-ingreso/${id}`).pipe(
       tap(() => this.cargarDatos()),
       map((respuesta) => respuesta.mensaje),
@@ -454,6 +716,10 @@ export class DatosConstruccionService {
     return this.obtener<PlanillaDetalle>(`planillas/${id}`);
   }
 
+  obtenerPlanillasPorObra(obraId: number): Observable<Planilla[]> {
+    return this.obtener<Planilla[]>('planillas', new HttpParams().set('obraId', String(obraId)));
+  }
+
   cambiarEstadoPlanilla(id: number, estado: 'Pendiente' | 'Pagada'): Observable<string> {
     return this.http.patch<RespuestaApi<null>>(`${this.apiUrl}/planillas/${id}/estado`, { estado }).pipe(
       tap(() => this.cargarDatos()),
@@ -469,7 +735,19 @@ export class DatosConstruccionService {
   }
 
   nombreObra(obraId: number | null): string {
-    return this.obras().find((obra) => obra.id === obraId)?.nombre ?? 'Sin obra';
+    return this.obras().find((obra) => obra.id === obraId)?.nombre
+      ?? this.archivo().find((registro) => registro.tipo === 'obras' && registro.id === obraId)?.nombre
+      ?? 'Obra archivada';
+  }
+
+  restaurarArchivado(registro: RegistroArchivado): Observable<string> {
+    return this.http.patch<RespuestaApi<null>>(
+      `${this.apiUrl}/archivo/${registro.tipo}/${registro.id}/restaurar`,
+      {},
+    ).pipe(
+      tap(() => this.cargarDatos()),
+      map((respuesta) => respuesta.mensaje),
+    );
   }
 
   private cargarRecurso<T>(
@@ -488,9 +766,67 @@ export class DatosConstruccionService {
     );
   }
 
-  private obtener<T>(endpoint: string): Observable<T> {
+  private cargarPagina<T>(
+    recurso: string,
+    filtros: FiltrosListado,
+    destino: { set(valor: T[]): void },
+    paginaDestino: { set(valor: PaginaDatos<T>): void },
+  ): void {
+    const normalizados = { ...filtros, pagina: filtros.pagina ?? 1, porPagina: filtros.porPagina ?? 10 };
+    this.filtrosListados.set(recurso, normalizados);
+    this.cargandoListado.set(true);
+    this.obtener<PaginaDatos<T>>(recurso, this.parametrosListado(normalizados))
+      .pipe(finalize(() => this.cargandoListado.set(false)))
+      .subscribe({
+        next: (pagina) => {
+          destino.set(pagina.items);
+          paginaDestino.set(pagina);
+          this.error.set('');
+        },
+        error: (error: HttpErrorResponse) => {
+          if (error.status !== 401) {
+            this.error.set(`No se pudo actualizar ${recurso}. Se conservan los ultimos datos validos.`);
+          }
+        },
+      });
+  }
+
+  private parametrosListado(filtros: FiltrosListado): HttpParams {
+    let parametros = new HttpParams().set('paginar', '1');
+    Object.entries(filtros).forEach(([clave, valor]) => {
+      if (valor !== null && valor !== undefined && valor !== '' && valor !== 'todos') {
+        parametros = parametros.set(clave, String(valor));
+      }
+    });
+    return parametros;
+  }
+
+  private recargarListadoActual(): void {
+    const acciones: Partial<Record<VistaDatos, () => void>> = {
+      obras: () => this.cargarPaginaObras(this.filtrosListados.get('obras') ?? {}),
+      gastos: () => this.cargarPaginaGastos(this.filtrosListados.get('gastos') ?? {}),
+      ingresos: () => this.cargarPaginaIngresos(this.filtrosListados.get('ingresos') ?? {}),
+      planillas: () => this.cargarPaginaPlanillas(this.filtrosListados.get('planillas') ?? {}),
+      presupuestos: () => this.cargarPaginaAnalisisPlanos(this.filtrosListados.get('analisis-planos') ?? {}),
+      trabajadores: () => this.cargarPaginaTrabajadores(this.filtrosListados.get('trabajadores') ?? {}),
+    };
+    acciones[this.ultimaVista]?.();
+  }
+
+  private actualizarAnalisisLocal(analisis: AnalisisPlano): void {
+    this.analisisPlanos.update((actuales) => [
+      analisis,
+      ...actuales.filter((item) => item.id !== analisis.id),
+    ]);
+    this.analisisPlanosListado.update((actuales) => [
+      analisis,
+      ...actuales.filter((item) => item.id !== analisis.id),
+    ]);
+  }
+
+  private obtener<T>(endpoint: string, params?: HttpParams): Observable<T> {
     return this.http
-      .get<RespuestaApi<T>>(`${this.apiUrl}/${endpoint}`)
+      .get<RespuestaApi<T>>(`${this.apiUrl}/${endpoint}`, { params })
       .pipe(map((respuesta) => {
         if (!respuesta.exito) {
           throw new Error(respuesta.mensaje);

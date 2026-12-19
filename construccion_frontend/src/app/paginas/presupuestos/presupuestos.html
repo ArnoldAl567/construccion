@@ -1,0 +1,292 @@
+<section class="page-heading plan-budget-heading">
+  <div>
+    <h1>Presupuestos de obra</h1>
+    <p>Analiza planos, valida metrados y prepara presupuestos detallados</p>
+  </div>
+  <div class="heading-actions">
+    @if (analisisSeleccionado()?.presupuesto) {
+      <button type="button" class="ghost-button plan-export-button" (click)="exportar()"><span [innerHTML]="iconoSvg('doc')"></span>Exportar PDF</button>
+    }
+    <button type="button" class="primary-button" (click)="abrirNuevo()">+ Analizar plano</button>
+  </div>
+</section>
+
+<section class="plan-budget-summary" aria-label="Resumen de análisis">
+  <article><span>Análisis</span><strong>{{ conteos().total }}</strong></article>
+  <article><span>Por revisar</span><strong class="orange-text">{{ conteos().revision }}</strong></article>
+  <article><span>Confirmados</span><strong class="blue-text">{{ conteos().confirmados }}</strong></article>
+  <article><span>Presupuestos</span><strong class="green-text">{{ conteos().presupuestos }}</strong></article>
+</section>
+
+<section class="plan-budget-filter panel">
+  <label>
+    <span>Obra</span>
+    <select [value]="filtroObraId() ?? ''" (change)="cambiarFiltroObra($any($event.target).value)">
+      <option value="">Todas las obras</option>
+      @for (obra of datos.obras(); track obra.id) { <option [value]="obra.id">{{ obra.nombre }}</option> }
+    </select>
+  </label>
+  <div class="plan-budget-flow" aria-label="Proceso del presupuesto">
+    <span class="done"><b>1</b>Cargar</span><i></i>
+    <span [class.done]="!!analisisSeleccionado()"><b>2</b>Revisar</span><i></i>
+    <span [class.done]="analisisSeleccionado()?.confirmadoEn"><b>3</b>Confirmar</span><i></i>
+    <span [class.done]="!!analisisSeleccionado()?.presupuesto"><b>4</b>Presupuestar</span>
+  </div>
+</section>
+
+<section class="plan-budget-workspace">
+  <aside class="panel plan-analysis-list">
+    <header>
+      <div><h2>Planos analizados</h2><small>{{ pagina().total }} registros</small></div>
+    </header>
+    <div class="plan-analysis-items">
+      @for (analisis of analisisFiltrados(); track analisis.id) {
+        <button type="button" class="plan-analysis-item" [class.active]="analisisSeleccionado()?.id === analisis.id" (click)="seleccionar(analisis.id)">
+          <span class="plan-file-icon" [innerHTML]="iconoSvg(esPdf(analisis) ? 'doc' : 'image')"></span>
+          <span class="plan-analysis-copy">
+            <strong>{{ analisis.nombre }}</strong>
+            <small>{{ analisis.obra }}</small>
+            <small>{{ fecha(analisis.creadoEn) }} · {{ tamano(analisis.archivoTamano) }}</small>
+          </span>
+          <span class="plan-analysis-status" [attr.data-status]="analisis.estado">{{ etiquetaEstado(analisis) }}</span>
+        </button>
+      } @empty {
+        <div class="plan-budget-empty compact">
+          <span [innerHTML]="iconoSvg('doc')"></span>
+          <strong>No hay planos analizados</strong>
+          <p>Carga el primer plano para comenzar.</p>
+        </div>
+      }
+    </div>
+    @if (pagina().ultimaPagina > 1) {
+      <footer class="plan-analysis-pagination">
+        <button type="button" [disabled]="pagina().pagina === 1" (click)="cambiarPagina(pagina().pagina - 1)" aria-label="Página anterior">‹</button>
+        <span>{{ pagina().pagina }} / {{ pagina().ultimaPagina }}</span>
+        <button type="button" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="cambiarPagina(pagina().pagina + 1)" aria-label="Página siguiente">›</button>
+      </footer>
+    }
+  </aside>
+
+  <div class="plan-budget-main">
+    @if (error()) {
+      <div class="plan-budget-alert error" role="alert">
+        <span [innerHTML]="iconoSvg('alert-triangle')"></span><p>{{ error() }}</p>
+        <button type="button" aria-label="Cerrar advertencia" (click)="error.set('')">×</button>
+      </div>
+    }
+
+    @if (analisisSeleccionado(); as analisis) {
+      <article class="panel plan-review-panel">
+        <header class="plan-review-header">
+          <div>
+            <div class="plan-title-line">
+              <h2>{{ analisis.nombre }}</h2>
+              <span class="plan-analysis-status" [attr.data-status]="analisis.estado">{{ etiquetaEstado(analisis) }}</span>
+            </div>
+            <p>{{ analisis.archivoNombre }} · {{ analisis.escala || 'Sin escala escrita' }} · {{ analisis.modeloIa || 'Análisis pendiente' }}</p>
+          </div>
+          <div class="heading-actions">
+            @if (analisis.estado === 'revision') {
+              <button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="reanalizar()">{{ procesando() === 'reanalizar' ? 'Analizando...' : 'Volver a analizar' }}</button>
+            }
+            <button type="button" class="icon-button danger-quiet" title="Archivar análisis" aria-label="Archivar análisis" (click)="confirmacion.set('archivar')" [innerHTML]="iconoSvg('archive')"></button>
+          </div>
+        </header>
+
+        @if (analisis.estado === 'error') {
+          <div class="plan-budget-alert error"><span [innerHTML]="iconoSvg('alert-triangle')"></span><p>{{ analisis.errorIa || 'El plano no pudo ser analizado.' }}</p></div>
+        } @else {
+          @if (analisis.resumenIa) { <p class="plan-ai-summary">{{ analisis.resumenIa }}</p> }
+          @if (analisis.advertencias.length) {
+            <div class="plan-budget-alert warning">
+              <span [innerHTML]="iconoSvg('alert-triangle')"></span>
+              <div><strong>Verificación necesaria</strong>@for (advertencia of analisis.advertencias; track advertencia) { <p>{{ advertencia }}</p> }</div>
+            </div>
+          }
+
+          <div class="plan-preview-metrics">
+            <section class="plan-preview">
+              <header><h3>Plano original</h3><small>Referencia visual protegida</small></header>
+              @if (previewUrl()) {
+                @if (esPdf(analisis)) {
+                  <iframe [src]="previewSeguro()" title="Vista previa del plano"></iframe>
+                } @else {
+                  <img [src]="previewUrl()" [alt]="'Plano ' + analisis.nombre">
+                }
+              } @else {
+                <div class="plan-preview-loading">Cargando plano...</div>
+              }
+            </section>
+
+            <section class="plan-review-summary">
+              <header><h3>Control de revisión</h3></header>
+              <div><span>Elementos detectados</span><strong>{{ metrados.length }}</strong></div>
+              <div><span>Incluidos</span><strong>{{ metradosIncluidos() }}</strong></div>
+              <div><span>Referencia</span><strong>{{ analisis.medidaReferenciaM ? analisis.medidaReferenciaM + ' m' : (analisis.escala || 'Pendiente') }}</strong></div>
+              <p>Las medidas provienen del análisis del plano. Corrígelas con información técnica verificada antes de confirmar.</p>
+            </section>
+          </div>
+        }
+      </article>
+
+      @if (analisis.estado !== 'error') {
+        <article class="panel plan-measure-panel">
+          <header class="plan-section-header">
+            <div><h2>Metrados del plano</h2><small>Perímetros, áreas y volúmenes editables</small></div>
+            @if (analisis.estado === 'revision') { <button type="button" class="ghost-button" (click)="agregarMetrado()">+ Agregar elemento</button> }
+          </header>
+          <form [formGroup]="formularioMetrados">
+            <div class="table-scroll plan-budget-table-scroll" formArrayName="metrados">
+              <table class="plan-measure-table">
+                <thead><tr><th>Incluir</th><th>Elemento</th><th>Tipo</th><th>Largo</th><th>Ancho</th><th>Alto</th><th>Cant.</th><th>Perímetro</th><th>Área</th><th>Volumen</th><th>Confianza</th>@if (analisis.estado === 'revision') {<th>Acciones</th>}</tr></thead>
+                <tbody>
+                  @for (grupo of metrados.controls; track $index; let indice = $index) {
+                    <tr [formGroupName]="indice" [class.excluded]="!grupo.controls['incluido'].value">
+                      <td><input type="checkbox" formControlName="incluido" [attr.disabled]="analisis.estado !== 'revision' ? true : null" aria-label="Incluir metrado"></td>
+                      <td><input class="cell-input wide" formControlName="nombre" [readOnly]="analisis.estado !== 'revision'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'nombre') }}</small></td>
+                      <td><select class="cell-input" formControlName="tipo" [attr.disabled]="analisis.estado !== 'revision' ? true : null"><option value="ambiente">Ambiente</option><option value="muro">Muro</option><option value="piso">Piso</option><option value="techo">Techo</option><option value="puerta">Puerta</option><option value="ventana">Ventana</option><option value="otro">Otro</option></select></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.01" formControlName="largoM" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.01" formControlName="anchoM" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.01" formControlName="altoM" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><input class="cell-input number" type="number" min="0.001" step="0.01" formControlName="cantidad" [readOnly]="analisis.estado !== 'revision'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'cantidad') }}</small></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.01" formControlName="perimetroM" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.01" formControlName="areaM2" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><input class="cell-input number" type="number" min="0" step="0.001" formControlName="volumenM3" [readOnly]="analisis.estado !== 'revision'"></td>
+                      <td><span class="confidence" [attr.data-level]="confianzaClase(grupo.controls['confianza'].value)">{{ grupo.controls['confianza'].value ?? 0 }}%</span></td>
+                      @if (analisis.estado === 'revision') {
+                        <td class="actions icon-actions"><button type="button" title="Recalcular" aria-label="Recalcular metrado" (click)="recalcularMetrado(indice)" [innerHTML]="iconoSvg('calc')"></button><button type="button" title="Quitar" aria-label="Quitar metrado" (click)="quitarMetrado(indice)" [innerHTML]="iconoSvg('trash')"></button></td>
+                      }
+                    </tr>
+                  } @empty { <tr><td colspan="12" class="empty-row">No se detectaron elementos. Agrega los metrados manualmente.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </form>
+          @if (analisis.estado === 'revision') {
+            <footer class="plan-section-actions">
+              <span [class.unsaved]="!guardadoMetrados()">{{ guardadoMetrados() ? 'Cambios guardados' : 'Hay cambios sin guardar' }}</span>
+              <div><button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="guardarMetrados()">{{ procesando() === 'guardar-metrados' ? 'Guardando...' : 'Guardar revisión' }}</button><button type="button" class="primary-button" [disabled]="!!procesando()" (click)="confirmacion.set('metrados')">Confirmar metrados</button></div>
+            </footer>
+          }
+        </article>
+
+        @if (analisis.confirmadoEn && !analisis.presupuesto) {
+          <article class="panel plan-budget-ready">
+            <span [innerHTML]="iconoSvg('check')"></span><div><h2>Metrados confirmados</h2><p>Ya puedes convertir las cantidades revisadas en partidas de presupuesto.</p></div><button type="button" class="primary-button" [disabled]="!!procesando()" (click)="generarPresupuesto()">Generar presupuesto</button>
+          </article>
+        }
+
+        @if (analisis.presupuesto; as presupuesto) {
+          <article class="panel plan-items-panel">
+            <header class="plan-section-header">
+              <div><div class="plan-title-line"><h2>Presupuesto detallado</h2><span class="plan-analysis-status" [attr.data-status]="presupuesto.estado">{{ etiquetaEstadoPresupuesto(presupuesto) }}</span></div><small>Versión {{ presupuesto.version }} · Los precios deben ser ingresados y verificados por el responsable.</small></div>
+              @if (presupuesto.estado !== 'confirmado') { <button type="button" class="ghost-button" (click)="agregarPartida()">+ Agregar partida</button> }
+            </header>
+            <form [formGroup]="formularioPresupuesto">
+              <div class="table-scroll plan-budget-table-scroll" formArrayName="partidas">
+                <table class="plan-items-table">
+                  <thead><tr><th>Código</th><th>Categoría</th><th>Descripción</th><th>Unidad</th><th>Metrado</th><th>Precio unitario</th><th>Subtotal</th>@if (presupuesto.estado !== 'confirmado') {<th>Acciones</th>}</tr></thead>
+                  <tbody>
+                    @for (grupo of partidas.controls; track $index; let indice = $index) {
+                      <tr [formGroupName]="indice">
+                        <td><input class="cell-input code" formControlName="codigo" [readOnly]="presupuesto.estado === 'confirmado'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'codigo') }}</small></td>
+                        <td><input class="cell-input" formControlName="categoria" [readOnly]="presupuesto.estado === 'confirmado'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'categoria') }}</small></td>
+                        <td><input class="cell-input wide" formControlName="descripcion" [readOnly]="presupuesto.estado === 'confirmado'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'descripcion') }}</small></td>
+                        <td><input class="cell-input unit" formControlName="unidad" [readOnly]="presupuesto.estado === 'confirmado'"></td>
+                        <td><input class="cell-input number" type="number" min="0.001" step="0.001" formControlName="metrado" [readOnly]="presupuesto.estado === 'confirmado'"><small class="field-warning">{{ advertenciaGrupo(grupo, 'metrado') }}</small></td>
+                        <td><div class="money-input"><span>S/</span><input class="cell-input number" type="number" min="0" step="0.01" formControlName="precioUnitario" [readOnly]="presupuesto.estado === 'confirmado'"></div><small class="field-warning">{{ advertenciaGrupo(grupo, 'precioUnitario') }}</small></td>
+                        <td class="money">{{ moneda(subtotalPartida(indice)) }}</td>
+                        @if (presupuesto.estado !== 'confirmado') { <td class="actions icon-actions"><button type="button" aria-label="Quitar partida" title="Quitar partida" (click)="quitarPartida(indice)" [innerHTML]="iconoSvg('trash')"></button></td> }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="plan-budget-totals">
+                <div class="plan-budget-percentages">
+                  <label>Gastos generales (%)<input type="number" min="0" max="100" step="0.1" formControlName="gastosGeneralesPct" [readOnly]="presupuesto.estado === 'confirmado'"></label>
+                  <label>Utilidad (%)<input type="number" min="0" max="100" step="0.1" formControlName="utilidadPct" [readOnly]="presupuesto.estado === 'confirmado'"></label>
+                  <label>IGV (%)<input type="number" min="0" max="100" step="0.1" formControlName="igvPct" [readOnly]="presupuesto.estado === 'confirmado'"></label>
+                </div>
+                <dl>
+                  <div><dt>Costo directo</dt><dd>{{ moneda(totalesVista().costoDirecto) }}</dd></div>
+                  <div><dt>Gastos generales</dt><dd>{{ moneda(totalesVista().gastosGenerales) }}</dd></div>
+                  <div><dt>Utilidad</dt><dd>{{ moneda(totalesVista().utilidad) }}</dd></div>
+                  <div><dt>IGV</dt><dd>{{ moneda(totalesVista().igv) }}</dd></div>
+                  <div class="total"><dt>Total presupuesto</dt><dd>{{ moneda(totalesVista().total) }}</dd></div>
+                </dl>
+              </div>
+            </form>
+            <footer class="plan-section-actions">
+              <span [class.unsaved]="!guardadoPresupuesto()">{{ guardadoPresupuesto() ? 'Presupuesto guardado' : 'Hay cambios sin guardar' }}</span>
+              <div>
+                <button type="button" class="ghost-button" (click)="exportar()">Exportar PDF</button>
+                @if (presupuesto.estado !== 'confirmado') {
+                  <button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="guardarPresupuesto(false)">{{ procesando() === 'guardar-presupuesto' ? 'Guardando...' : 'Guardar borrador' }}</button>
+                  <button type="button" class="primary-button" [disabled]="!!procesando()" (click)="confirmacion.set('presupuesto')">Confirmar presupuesto</button>
+                }
+              </div>
+            </footer>
+          </article>
+        }
+      }
+    } @else {
+      <article class="panel plan-budget-empty">
+        <span [innerHTML]="iconoSvg('doc')"></span><strong>Selecciona o analiza un plano</strong><p>El archivo se analizará en el servidor y siempre quedará pendiente de tu revisión.</p><button type="button" class="primary-button" (click)="abrirNuevo()">Analizar primer plano</button>
+      </article>
+    }
+  </div>
+</section>
+
+@if (modalNuevo()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal plan-upload-modal" role="dialog" aria-modal="true" aria-labelledby="new-plan-title">
+      <header><div><h2 id="new-plan-title">Analizar plano de obra</h2><p>La IA extraerá medidas preliminares. Nada se confirmará automáticamente.</p></div><button type="button" class="icon-button" aria-label="Cerrar" [disabled]="!!procesando()" (click)="modalNuevo.set(false)" [innerHTML]="iconoSvg('x')"></button></header>
+      @if (error()) { <div class="plan-budget-alert error"><span [innerHTML]="iconoSvg('alert-triangle')"></span><p>{{ error() }}</p></div> }
+      <form [formGroup]="formularioNuevo" (ngSubmit)="analizar()">
+        <div class="form-grid plan-upload-fields">
+          <label>Obra
+            <select formControlName="obraId"><option [ngValue]="null">Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select>
+            <small class="field-warning">{{ advertenciaNuevo('obraId') }}</small>
+          </label>
+          <label>Nombre del análisis
+            <input formControlName="nombre" maxlength="180" placeholder="Ej. Plano arquitectónico - primer nivel">
+            <small class="field-warning">{{ advertenciaNuevo('nombre') }}</small>
+          </label>
+          <label class="span-2 plan-file-field">Archivo del plano
+            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" (change)="seleccionarArchivo($event)">
+            <span>{{ archivo()?.name || 'JPG, PNG, WEBP o PDF, máximo 10 MB' }}</span>
+            <small class="field-warning">{{ archivoError() || erroresCreacion()['archivo'] }}</small>
+          </label>
+          <label>Escala indicada
+            <input formControlName="escala" maxlength="30" placeholder="Ej. 1:50">
+            <small class="field-warning">{{ advertenciaNuevo('escala') }}</small>
+          </label>
+          <label>Medida real de referencia (m)
+            <input type="number" min="0.001" step="0.001" formControlName="medidaReferenciaM" placeholder="Ej. 4.20">
+            <small class="field-warning">{{ advertenciaNuevo('medidaReferenciaM') }}</small>
+          </label>
+          <label class="span-2">Descripción de la referencia
+            <input formControlName="descripcionReferencia" maxlength="220" placeholder="Ej. El frente principal mide 8.50 m">
+            <small class="field-warning">{{ referenciaError() || advertenciaNuevo('descripcionReferencia') }}</small>
+          </label>
+        </div>
+        <div class="plan-ai-notice"><span [innerHTML]="iconoSvg('info')"></span><p>Indica una escala o medida conocida. Una imagen sin referencia métrica no permite obtener dimensiones confiables.</p></div>
+        <footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="modalNuevo.set(false)">Cancelar</button><button type="submit" class="primary-button" [disabled]="!!procesando()">{{ procesando() === 'analizar' ? 'Analizando plano...' : 'Subir y analizar' }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (confirmacion() === 'metrados') {
+  <section class="modal-backdrop" role="presentation"><article class="modal plan-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar-metrados"><span class="confirm-icon warning" [innerHTML]="iconoSvg('alert-triangle')"></span><h2 id="titulo-confirmar-metrados">Confirmar metrados</h2><p>Después de confirmar, las medidas dejarán de ser editables. Verifica el plano, la escala, los perímetros y las áreas antes de continuar.</p><footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="confirmacion.set(null)">Volver a revisar</button><button type="button" class="primary-button" [disabled]="!!procesando()" (click)="confirmarMetrados()">{{ procesando() === 'confirmar-metrados' ? 'Confirmando...' : 'Confirmar y generar partidas' }}</button></footer></article></section>
+}
+
+@if (confirmacion() === 'presupuesto') {
+  <section class="modal-backdrop" role="presentation"><article class="modal plan-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar-presupuesto"><span class="confirm-icon" [innerHTML]="iconoSvg('check')"></span><h2 id="titulo-confirmar-presupuesto">Confirmar presupuesto</h2><p>Se bloquearán partidas, metrados y precios de esta versión. Confirma que todos los precios unitarios y porcentajes fueron revisados.</p><footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="confirmacion.set(null)">Volver</button><button type="button" class="primary-button" [disabled]="!!procesando()" (click)="guardarPresupuesto(true)">Confirmar presupuesto</button></footer></article></section>
+}
+
+@if (confirmacion() === 'archivar') {
+  <section class="modal-backdrop" role="presentation"><article class="modal plan-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-archivar-analisis"><span class="confirm-icon danger" [innerHTML]="iconoSvg('archive')"></span><h2 id="titulo-archivar-analisis">Archivar análisis</h2><p>Dejará de aparecer en la operación diaria, pero se conservarán el plano, los metrados y el presupuesto para mantener la trazabilidad.</p><footer class="modal-actions"><button type="button" class="ghost-button" [disabled]="!!procesando()" (click)="confirmacion.set(null)">Cancelar</button><button type="button" class="danger-button" [disabled]="!!procesando()" (click)="archivar()">{{ procesando() === 'archivar' ? 'Archivando...' : 'Archivar' }}</button></footer></article></section>
+}

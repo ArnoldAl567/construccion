@@ -61,7 +61,7 @@ beforeEach(function (): void {
     ]);
 });
 
-it('conserva al trabajador que tiene historial y permite pasarlo a inactivo', function (): void {
+it('archiva al trabajador con historial sin borrar sus planillas y permite restaurarlo', function (): void {
     $trabajadorId = DB::table('trabajadores')->insertGetId([
         'nombres' => 'Pedro',
         'apellidos' => 'Ramirez',
@@ -98,22 +98,99 @@ it('conserva al trabajador que tiene historial y permite pasarlo a inactivo', fu
     ]);
 
     $this->deleteJson("/api/v1/trabajadores/{$trabajadorId}")
-        ->assertStatus(409)
-        ->assertJsonPath('exito', false);
-
-    $this->assertDatabaseHas('trabajadores', ['id' => $trabajadorId]);
-    $this->assertDatabaseHas('planilla_detalles', [
-        'planilla_id' => $planillaId,
-        'trabajador_id' => $trabajadorId,
-    ]);
-
-    $this->patchJson("/api/v1/trabajadores/{$trabajadorId}/estado", ['estado' => 'inactivo'])
-        ->assertOk();
+        ->assertOk()
+        ->assertJsonPath('exito', true);
 
     $this->assertDatabaseHas('trabajadores', [
         'id' => $trabajadorId,
         'estado' => 'inactivo',
     ]);
+    expect(DB::table('trabajadores')->where('id', $trabajadorId)->value('archived_at'))->not->toBeNull();
+    $this->assertDatabaseHas('planilla_detalles', [
+        'planilla_id' => $planillaId,
+        'trabajador_id' => $trabajadorId,
+    ]);
+
+    $this->getJson('/api/v1/trabajadores')
+        ->assertOk()
+        ->assertJsonMissing(['id' => $trabajadorId]);
+
+    $this->getJson('/api/v1/archivo')
+        ->assertOk()
+        ->assertJsonFragment([
+            'id' => $trabajadorId,
+            'tipo' => 'trabajadores',
+            'referencias' => 1,
+        ]);
+
+    $this->patchJson("/api/v1/archivo/trabajadores/{$trabajadorId}/restaurar")
+        ->assertOk();
+
+    $this->assertDatabaseHas('trabajadores', [
+        'id' => $trabajadorId,
+        'estado' => 'inactivo',
+        'archived_at' => null,
+    ]);
+});
+
+it('archiva una obra sin borrar sus relaciones y permite restaurarla', function (): void {
+    $this->deleteJson("/api/v1/obras/{$this->obraId}")
+        ->assertOk()
+        ->assertJsonPath('exito', true);
+
+    $this->assertDatabaseHas('obras', [
+        'id' => $this->obraId,
+        'estado' => 'finalizada',
+    ]);
+    expect(DB::table('obras')->where('id', $this->obraId)->value('archived_at'))->not->toBeNull();
+    $this->assertDatabaseHas('obra_cliente', [
+        'obra_id' => $this->obraId,
+        'cliente_id' => $this->clienteId,
+    ]);
+
+    $this->getJson('/api/v1/obras')
+        ->assertOk()
+        ->assertJsonMissing(['id' => $this->obraId]);
+
+    $this->patchJson("/api/v1/archivo/obras/{$this->obraId}/restaurar")
+        ->assertOk();
+
+    $this->assertDatabaseHas('obras', [
+        'id' => $this->obraId,
+        'estado' => 'finalizada',
+        'archived_at' => null,
+    ]);
+});
+
+it('archiva catalogos con historial pagado sin borrar los movimientos', function (): void {
+    $gastoId = DB::table('gastos')->insertGetId([
+        'obra_id' => $this->obraId,
+        'categoria_gasto_id' => $this->categoriaGastoId,
+        'descripcion' => 'Servicio concluido',
+        'monto' => 500,
+        'fecha' => '2026-07-10',
+        'estado' => 'pagado',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $ingresoId = DB::table('ingresos')->insertGetId([
+        'obra_id' => $this->obraId,
+        'cliente_id' => $this->clienteId,
+        'tipo_ingreso_id' => $this->tipoIngresoId,
+        'monto' => 1000,
+        'fecha' => '2026-07-10',
+        'estado' => 'pagado',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->deleteJson("/api/v1/categorias-gasto/{$this->categoriaGastoId}")->assertOk();
+    $this->deleteJson("/api/v1/tipos-ingreso/{$this->tipoIngresoId}")->assertOk();
+
+    expect(DB::table('categorias_gasto')->where('id', $this->categoriaGastoId)->value('archived_at'))->not->toBeNull();
+    expect(DB::table('tipos_ingreso')->where('id', $this->tipoIngresoId)->value('archived_at'))->not->toBeNull();
+    $this->assertDatabaseHas('gastos', ['id' => $gastoId, 'categoria_gasto_id' => $this->categoriaGastoId]);
+    $this->assertDatabaseHas('ingresos', ['id' => $ingresoId, 'tipo_ingreso_id' => $this->tipoIngresoId]);
 });
 
 it('impide modificar revertir o eliminar gastos pagados', function (): void {
@@ -168,13 +245,15 @@ it('impide revertir o eliminar planillas pagadas', function (): void {
         'obra_id' => $this->obraId,
         'trabajadores' => 1,
         'total' => 850,
-        'estado' => 'Pagada',
+        'estado' => 'Pendiente',
         'fecha_inicio' => '2026-07-06',
         'fecha_fin' => '2026-07-11',
         'created_at' => now(),
         'updated_at' => now(),
     ]);
 
+    $this->patchJson("/api/v1/planillas/{$planillaId}/estado", ['estado' => 'Pagada'])
+        ->assertOk();
     $this->patchJson("/api/v1/planillas/{$planillaId}/estado", ['estado' => 'Pendiente'])
         ->assertStatus(422);
     $this->deleteJson("/api/v1/planillas/{$planillaId}")
@@ -184,4 +263,46 @@ it('impide revertir o eliminar planillas pagadas', function (): void {
         'id' => $planillaId,
         'estado' => 'Pagada',
     ]);
+});
+
+it('elimina una planilla pendiente con su detalle sin borrar la obra ni el trabajador', function (): void {
+    $trabajadorId = DB::table('trabajadores')->insertGetId([
+        'nombres' => 'Pedro',
+        'apellidos' => 'Ramirez',
+        'dni' => '12345678',
+        'cargo_id' => $this->cargoId,
+        'sueldo' => 850,
+        'estado' => 'activo',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $planillaId = DB::table('planillas')->insertGetId([
+        'periodo' => 'Semana 1',
+        'obra_id' => $this->obraId,
+        'trabajadores' => 1,
+        'total' => 850,
+        'estado' => 'Pendiente',
+        'fecha_inicio' => '2026-07-06',
+        'fecha_fin' => '2026-07-11',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    DB::table('planilla_detalles')->insert([
+        'planilla_id' => $planillaId,
+        'trabajador_id' => $trabajadorId,
+        'dias_trabajados' => 6,
+        'horas_extras' => 0,
+        'sueldo_base' => 850,
+        'pago_horas_extras' => 0,
+        'subtotal' => 850,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->deleteJson("/api/v1/planillas/{$planillaId}")->assertOk();
+    $this->assertDatabaseMissing('planillas', ['id' => $planillaId]);
+    $this->assertDatabaseMissing('planilla_detalles', ['planilla_id' => $planillaId]);
+    $this->assertDatabaseHas('trabajadores', ['id' => $trabajadorId]);
+    $this->assertDatabaseHas('obras', ['id' => $this->obraId]);
+    $this->patchJson("/api/v1/planillas/{$planillaId}/estado", ['estado' => 'Pagada'])->assertNotFound();
 });

@@ -2,7 +2,7 @@
   <div><h1>Planillas</h1><p>Cálculo y gestión de pagos</p></div>
   <div class="heading-actions">
     <button type="button" class="ghost-button" (click)="exportar.emit()">Exportar PDF</button>
-    <button type="button" class="primary-button" (click)="generar.emit()">+ Generar planilla</button>
+    <button type="button" class="primary-button" (click)="abrirGenerar()">+ Generar planilla</button>
   </div>
 </section>
 <div class="filter-bar payroll-work-filter">
@@ -36,16 +36,23 @@
   <article class="kpi-card"><strong class="blue-text">{{ planillasResumen().aprobadas }}</strong><p>Pagadas</p></article>
   <article class="kpi-card"><strong class="green-text">{{ formatoMoneda(planillasResumen().monto) }}</strong><p>Monto total mes</p></article>
 </section>
+@let mostrarObra = obraPlanillasSeleccionadaId() === null;
 @if (modoVistaPlanillas() === 'resumen') {
 <article class="panel table-panel">
   <header><h2>Registro de planillas{{ obraPlanillasSeleccionada() ? ' - ' + obraPlanillasSeleccionada()!.nombre : '' }}</h2></header>
   <table>
-    <thead><tr><th>Período</th><th>Obra</th><th>Total</th><th>Estado</th><th>Acciones</th></tr></thead>
+    <thead>
+      <tr>
+        <th>Período</th>
+        @if (mostrarObra) {<th>Obra</th>}
+        <th>Total</th><th>Estado</th><th>Acciones</th>
+      </tr>
+    </thead>
     <tbody>
       @for (fila of planillasFiltradas(); track fila.id) {
         <tr>
           <td><strong>{{ fila.periodo }}</strong></td>
-          <td>{{ fila.obra }}</td>
+          @if (mostrarObra) {<td>{{ fila.obra }}</td>}
           <td class="money">{{ formatoMoneda(fila.total) }}</td>
           <td>
             <button
@@ -56,37 +63,46 @@
               [attr.aria-pressed]="estadoPlanillaPagada(fila)"
               [disabled]="estadoPlanillaPagada(fila)"
               [title]="estadoPlanillaPagada(fila) ? 'La planilla pagada esta protegida' : 'Marcar planilla como pagada'"
-              (click)="cambiarEstado.emit(fila)"
+              (click)="marcarPagada(fila)"
             >
               <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
               <span>{{ estadoPlanillaEtiqueta(fila) }}</span>
             </button>
           </td>
           <td class="actions icon-actions">
-            <button type="button" aria-label="Ver planilla" (click)="ver.emit(fila)" [innerHTML]="iconoSvg('eye')"></button>
+            <button type="button" aria-label="Ver planilla" (click)="verPlanilla(fila)" [innerHTML]="iconoSvg('eye')"></button>
             @if (!estadoPlanillaPagada(fila)) {
-              <button type="button" aria-label="Editar planilla" (click)="editar.emit(fila)" [innerHTML]="iconoSvg('edit')"></button>
-              <button type="button" aria-label="Eliminar planilla" (click)="eliminar.emit(fila)" [innerHTML]="iconoSvg('trash')"></button>
+              <button type="button" aria-label="Editar planilla" title="Editar planilla" (click)="editarPlanilla(fila)" [innerHTML]="iconoSvg('edit')"></button>
+              <button type="button" aria-label="Eliminar planilla" title="Eliminar planilla" (click)="solicitarEliminar(fila)" [innerHTML]="iconoSvg('trash')"></button>
             }
           </td>
         </tr>
       } @empty {
         <tr>
-          <td colspan="5" class="empty-row">No hay planillas registradas para esta obra.</td>
+          <td [attr.colspan]="mostrarObra ? 5 : 4" class="empty-row">{{ mostrarObra ? 'No hay planillas registradas.' : 'No hay planillas registradas para esta obra.' }}</td>
         </tr>
       }
     </tbody>
   </table>
 </article>
 } @else {
-  <section class="payroll-expanded-list" aria-label="Detalle de todas las planillas">
+  <section class="payroll-expanded-list" [attr.aria-label]="obraPlanillasSeleccionada() ? 'Planillas de ' + obraPlanillasSeleccionada()!.nombre : 'Detalle de planillas'">
     @for (fila of planillasFiltradas(); track fila.id) {
       <article class="payroll-expanded-item">
         <header class="payroll-expanded-header">
           <div class="payroll-expanded-title">
             <span>Periodo</span>
             <h2>{{ fila.periodo }}</h2>
-            <p>{{ fila.obra }}{{ fila.fechaInicio && fila.fechaFin ? ' · ' + fila.fechaInicio + ' - ' + fila.fechaFin : '' }}</p>
+            @if (mostrarObra || (fila.fechaInicio && fila.fechaFin)) {
+              <p>
+                @if (mostrarObra) {
+                  {{ fila.obra }}
+                }
+                @if (fila.fechaInicio && fila.fechaFin) {
+                  {{ mostrarObra ? ' · ' : '' }}{{ fila.fechaInicio }} - {{ fila.fechaFin }}
+                }
+              </p>
+            }
           </div>
           <div class="payroll-expanded-controls">
             <div class="payroll-expanded-total"><span>Total</span><strong>{{ formatoMoneda(fila.total) }}</strong></div>
@@ -98,16 +114,16 @@
               [attr.aria-pressed]="estadoPlanillaPagada(fila)"
               [disabled]="estadoPlanillaPagada(fila)"
               [title]="estadoPlanillaPagada(fila) ? 'La planilla pagada esta protegida' : 'Marcar planilla como pagada'"
-              (click)="cambiarEstado.emit(fila)"
+              (click)="marcarPagada(fila)"
             >
               <span class="state-toggle-track"><span class="state-toggle-thumb"></span></span>
               <span>{{ estadoPlanillaEtiqueta(fila) }}</span>
             </button>
             <div class="actions icon-actions">
-              <button type="button" aria-label="Ver planilla" (click)="ver.emit(fila)" [innerHTML]="iconoSvg('eye')"></button>
+              <button type="button" aria-label="Ver planilla" (click)="verPlanilla(fila)" [innerHTML]="iconoSvg('eye')"></button>
               @if (!estadoPlanillaPagada(fila)) {
-                <button type="button" aria-label="Editar planilla" (click)="editar.emit(fila)" [innerHTML]="iconoSvg('edit')"></button>
-                <button type="button" aria-label="Eliminar planilla" (click)="eliminar.emit(fila)" [innerHTML]="iconoSvg('trash')"></button>
+                <button type="button" aria-label="Editar planilla" title="Editar planilla" (click)="editarPlanilla(fila)" [innerHTML]="iconoSvg('edit')"></button>
+                <button type="button" aria-label="Eliminar planilla" title="Eliminar planilla" (click)="solicitarEliminar(fila)" [innerHTML]="iconoSvg('trash')"></button>
               }
             </div>
           </div>
@@ -135,17 +151,73 @@
           } @else {
             <p class="payroll-expanded-message">No se registraron trabajadores en esta planilla.</p>
           }
-        } @else if (cargandoDetallesPlanillas()) {
-          <p class="payroll-expanded-message">Cargando detalle de trabajadores...</p>
         } @else {
-          <div class="payroll-expanded-message payroll-expanded-error">
-            <span>No se pudo cargar el detalle de esta planilla.</span>
-            <button type="button" class="text-button" (click)="cambiarModo.emit('detalle')">Reintentar</button>
-          </div>
+          <p class="payroll-expanded-message">No se registraron trabajadores en esta planilla.</p>
         }
       </article>
     } @empty {
-      <article class="payroll-expanded-empty">No hay planillas registradas para esta obra.</article>
+      <article class="payroll-expanded-empty">{{ mostrarObra ? 'No hay planillas registradas.' : 'No hay planillas registradas para esta obra.' }}</article>
     }
+  </section>
+}
+<footer class="table-footer standalone-pagination">
+  <span>Mostrando {{ planillasFiltradas().length }} de {{ pagina().total }} planillas</span>
+  @if (pagina().ultimaPagina > 1) {
+    <nav class="pagination" aria-label="Paginación de planillas">
+      <button type="button" [disabled]="pagina().pagina === 1" (click)="cambiarPagina(pagina().pagina - 1)">Anterior</button>
+      <span>Página {{ pagina().pagina }} de {{ pagina().ultimaPagina }}</span>
+      <button type="button" [disabled]="pagina().pagina === pagina().ultimaPagina" (click)="cambiarPagina(pagina().pagina + 1)">Siguiente</button>
+    </nav>
+  }
+</footer>
+
+@if (modalFormulario()) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-form-planilla">
+      <h2 id="titulo-form-planilla">{{ planillaEditandoId() ? 'Editar planilla semanal' : 'Generar planilla semanal' }}</h2>
+      <form [formGroup]="formulario" (ngSubmit)="guardar()" class="form-grid payroll-form" [class.form-submitting]="enviando()">
+        <label>Obra<select formControlName="obraId" (change)="actualizarObraFormulario()"><option [ngValue]="null" disabled>Selecciona una obra</option>@for (obra of datos.obras(); track obra.id) {<option [ngValue]="obra.id">{{ obra.nombre }}</option>}</select><small class="field-warning">{{ errorCampo('obraId') }}</small></label>
+        <label>Fecha de inicio<input type="date" formControlName="fechaInicio" [class.period-conflict]="!!advertenciaPeriodo()" (change)="actualizarRango()" /><small class="field-warning">{{ errorCampo('fechaInicio') }}</small></label>
+        <label>Fecha fin<input type="date" formControlName="fechaFin" [class.period-conflict]="!!advertenciaPeriodo()" (change)="actualizarRango()" /><small class="field-warning">{{ errorCampo('fechaFin') }}</small></label>
+        @if (advertenciaPeriodo()) {<small class="field-warning payroll-period-warning span-2" role="alert">{{ advertenciaPeriodo() }}</small>}
+        <section class="payroll-summary span-2"><article><span>Dias del periodo</span><strong>{{ diasPeriodo() }}</strong></article><article><span>Trabajadores incluidos</span><strong>{{ trabajadoresIncluidos() }}</strong></article><article><span>Total estimado</span><strong class="green-text">{{ formatoMoneda(totalEstimado()) }}</strong></article></section>
+        <section class="payroll-worker-editor span-2">
+          <header><h3>Dias trabajados por trabajador</h3><p>Sueldo semanal calculado sobre 6 dias. Hora extra calculada como sueldo diario / 8</p></header>
+          <div class="payroll-worker-table"><table><thead><tr><th>Trabajador</th><th>Cargo</th><th>Sueldo</th><th>Dias</th><th>H. extras</th><th>Subtotal</th></tr></thead><tbody>
+            @for (trabajador of trabajadoresDisponibles(); track trabajador.id) {
+              <tr><td><strong>{{ trabajador.nombres }} {{ trabajador.apellidos }}</strong><small>DNI {{ trabajador.dni }}</small></td><td>{{ cargoTrabajadorEtiqueta(trabajador.cargo) }}</td><td class="money">{{ formatoMoneda(trabajador.sueldo) }}</td><td><input type="number" min="0" [max]="diasPeriodo()" step="0.5" [value]="diasTrabajados()[trabajador.id]" (input)="actualizarDias(trabajador.id, $any($event.target).value)" /></td><td><input type="number" min="0" max="72" step="0.5" [value]="horasExtras()[trabajador.id]" (input)="actualizarExtras(trabajador.id, $any($event.target).value)" /></td><td class="money">{{ formatoMoneda(subtotalTrabajador(trabajador)) }}</td></tr>
+            } @empty {<tr><td colspan="6" class="empty-row">Esta obra no tiene trabajadores activos asignados.</td></tr>}
+          </tbody></table></div>
+        </section>
+        @if (errorApi()) {<p class="form-api-warning span-2" role="alert">{{ errorApi() }}</p>}
+        <footer><button type="button" class="ghost-button" [disabled]="enviando()" (click)="cerrarFormulario()">Cancelar</button><button type="submit" class="primary-button" [disabled]="enviando() || !!advertenciaPeriodo()">{{ enviando() ? 'Guardando...' : (planillaEditandoId() ? 'Actualizar planilla' : 'Guardar planilla') }}</button></footer>
+      </form>
+    </article>
+  </section>
+}
+
+@if (detalleSeleccionado(); as detalle) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="titulo-detalle-planilla">
+      <h2 id="titulo-detalle-planilla">Detalle de planilla</h2>
+      <section class="payroll-detail-summary"><article><span>Periodo</span><strong>{{ detalle.planilla.periodo }}</strong></article><article><span>Obra</span><strong>{{ detalle.planilla.obra }}</strong></article><article><span>Estado</span><strong>{{ estadoPlanillaEtiqueta(detalle.planilla) }}</strong></article><article><span>Total</span><strong class="green-text">{{ formatoMoneda(detalle.planilla.total) }}</strong></article></section>
+      <section class="payroll-worker-editor payroll-detail-table"><header><h3>Trabajadores incluidos</h3><p>{{ detalle.planilla.fechaInicio }} - {{ detalle.planilla.fechaFin }}</p></header><div class="payroll-worker-table"><table><thead><tr><th>Trabajador</th><th>Cargo</th><th>Dias</th><th>H. extras</th><th>Sueldo base</th><th>Pago extras</th><th>Subtotal</th></tr></thead><tbody>@for (fila of detalle.detalles; track fila.trabajadorId) {<tr><td><strong>{{ fila.trabajador }}</strong></td><td>{{ cargoTrabajadorEtiqueta(fila.cargo) }}</td><td>{{ fila.diasTrabajados }}</td><td>{{ fila.horasExtras }}</td><td class="money">{{ formatoMoneda(fila.sueldoBase) }}</td><td class="money">{{ formatoMoneda(fila.pagoHorasExtras) }}</td><td class="money">{{ formatoMoneda(fila.subtotal) }}</td></tr>} @empty {<tr><td colspan="7" class="empty-row">No se registraron trabajadores.</td></tr>}</tbody></table></div></section>
+      <footer class="modal-actions"><button type="button" class="ghost-button" (click)="exportarDetalle.emit(detalle)">Exportar PDF</button><button type="button" class="primary-button" (click)="detalleSeleccionado.set(null)">Cerrar</button></footer>
+    </article>
+  </section>
+}
+
+@if (planillaEliminando(); as planilla) {
+  <section class="modal-backdrop" role="presentation">
+    <article class="modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="titulo-eliminar-planilla" aria-describedby="aviso-eliminar-planilla">
+      <h2 id="titulo-eliminar-planilla">Eliminar planilla pendiente</h2>
+      <div class="confirm-item"><strong>{{ planilla.periodo }}</strong><span>{{ planilla.obra }} - {{ formatoMoneda(planilla.total) }}</span></div>
+      <p id="aviso-eliminar-planilla" class="delete-work-message danger">Se eliminará esta planilla y su detalle de trabajadores.</p>
+      @if (errorEliminar()) {<p class="form-api-warning" role="alert">{{ errorEliminar() }}</p>}
+      <footer class="modal-actions">
+        <button type="button" class="ghost-button" [disabled]="enviando()" (click)="planillaEliminando.set(null)">Cancelar</button>
+        <button type="button" class="danger-button" [disabled]="enviando()" (click)="confirmarEliminar()">{{ enviando() ? 'Eliminando...' : 'Eliminar' }}</button>
+      </footer>
+    </article>
   </section>
 }
